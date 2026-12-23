@@ -1,6 +1,6 @@
 ---
 name: release-pr
-description: Prepare an Open Video Sync release from dev or a release topic branch into main. Open or reuse the PR before bumping, diagnose, commit, push, and verify CI repairs, then prepare the version bump for final approval and verify final CI. Excludes ordinary feature PRs, merging, tagging, and publication.
+description: Prepare an Open Video Sync release PR only from dev to main in the same repository. Open or reuse the PR before bumping, diagnose, commit, push, and verify CI repairs, then prepare the version bump for final approval and verify final CI. Excludes ordinary feature PRs, merging, tagging, and publication.
 ---
 
 # Prepare and open an OVS release PR
@@ -15,9 +15,9 @@ PR templates and workflows before preparation.
 the version bump. CI diagnosis, repair, and verification are self-contained below; no
 other skills are required.
 
-**Invoking `release-pr` for release preparation authorizes creating/reusing and updating
-the release PR, and staging, committing, and pushing fixes needed for CI failures on the
-selected source branch.**
+**Invoking `release-pr` authorizes creating, reusing, and updating the release PR from
+`dev` to `main` in the same repository. This authorization includes staging, committing,
+and pushing necessary CI fixes on `dev` for that PR.**
 
 **Guidelines exemption for CI fix commits:** The user's `release-pr` invocation is the
 explicit Git-write request for the CI repair loop. For these fixes, the user authorizes
@@ -25,7 +25,7 @@ an exemption from user/project guidelines that require asking before planning or
 `git add`, `git commit`, or `git push`, including the Git authorization rule in
 [AGENTS.md](../../../AGENTS.md). Do not request separate approval for staging, the fix
 commit, its message, or the push; do not reintroduce these approval gates through a generic
-commit workflow. This exemption covers necessary CI repairs on the selected source branch,
+commit workflow. This exemption covers necessary CI repairs on `dev` for that PR,
 including failures after the approved release commit. Continue to follow guidelines for
 review, validation, commit style, branch safety, and preserving unrelated changes.
 The final version bump/release commit still requires approval of the concrete package
@@ -42,29 +42,30 @@ merge, tag, or publish without separate authorization.
 
 ## Inspect the release range
 
-Use `dev` as the default source and `main` as the base. Honor an explicitly selected release
-topic branch. Fetch and resolve remote commits so the review has a precise basis:
+Only release from `dev` to `main` in the same repository. Reject other source or base
+branches and forks, including forks with a branch named `dev`. Development changes
+must first reach `dev` through a topic PR. Confirm `gh` targets the same repository as
+`origin`. Fetch and resolve both remote commits before review.
 
 ```bash
-git status --short
+git status --short --branch
 git fetch origin --prune
-release_branch=dev
 base_sha=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')
-head_sha=$(git rev-parse --verify "refs/remotes/origin/${release_branch}^{commit}")
+head_sha=$(git rev-parse --verify 'refs/remotes/origin/dev^{commit}')
 git log "${base_sha}..${head_sha}" --no-merges --format='%h %s'
 git diff --stat "${base_sha}...${head_sha}"
-gh pr list --base main --head "$release_branch" --state open --json number,url,headRefOid
+gh pr list --base main --head dev --state open --json number,url,headRefOid,isCrossRepository \
+  --jq '.[] | select(.isCrossRepository == false)'
 ```
 
-Set `release_branch` to the requested branch before resolving commits. Reject `main`, an
-absent remote source, or an empty release range. Confirm `gh` targets the same repository
-as `origin`. Authentication/access failures are blockers for PR creation.
+Reject missing remote branches or an empty release range. Authentication or access
+failures block PR creation.
 
 If a matching open PR already exists, reuse it and continue through the CI gate. An
 existing PR is not a completion condition. Do not create a duplicate or bump again when
 resuming an already prepared release.
 
-Preparation requires the checked-out source branch at `head_sha`, with no unrelated tracked
+Preparation requires `dev` checked out at `head_sha`, with no unrelated tracked
 or staged changes. Report unpushed, divergent, or dirty work as a prerequisite; do not include
 it silently or commit it as release metadata. The recovery instructions below cover an
 approved release commit awaiting push. A previously prepared versions.toml/changelog diff can
@@ -89,7 +90,7 @@ and pass it with `--body-file`. Retained evidence belongs under `.misc/`.
 Recheck for an existing PR immediately before creation, then run:
 
 ```bash
-gh pr create --base main --head "$release_branch" --title "$release_title" --body-file "$body_file"
+gh pr create --base main --head dev --title "$release_title" --body-file "$body_file"
 ```
 
 If creation fails or times out, query for an existing PR before retrying. Resolve the cause rather than
@@ -108,12 +109,13 @@ Read `.github/workflows/` and applicable required checks to identify the expecte
 Query the PR and its checks, then inspect the linked workflow runs:
 
 ```bash
-gh pr view "$pr_number" --json url,state,headRefName,headRefOid,baseRefName,baseRefOid
+gh pr view "$pr_number" --json url,state,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid
 gh pr checks "$pr_number" --json name,state,bucket,workflow,event,link
 gh run view "$run_id" --json headSha,event,status,conclusion,attempt,jobs,url
 ```
 
-Confirm the PR is open with the selected source/base. Associate runs with that PR,
+Confirm the PR is open from `dev` to `main` with `isCrossRepository` set to `false`.
+Verify both SHAs against the fetched tips. Associate runs with that PR,
 workflow event, current source SHA, current base, and latest attempt. Account for PR
 workflows testing a synthetic merge commit. Do not compare unrelated push runs or use
 stale checks from before a source/base update. Required and expected applicable jobs
@@ -126,10 +128,11 @@ succeed; `Record validation result` records the tested source/base in the summar
 full-validation artifact. Do not accept a missing mode as full without inspecting every
 expected step in an older workflow.
 
-Release mode is allowed only for a same-repository PR into `main`, with a single-parent
-release commit that modifies only regular `versions.toml` and optional existing
-`CHANGELOG.md` files. The bump, exact commit message, dated notes, and whitespace must
-validate. The direct parent must have a successful full run for the same PR, base,
+CI rejects PRs into `main` unless they come from this repository's `dev` branch.
+Release mode also requires a single-parent release commit that modifies only
+`versions.toml` and optionally an existing `CHANGELOG.md`. Both must be regular files.
+The bump, exact commit message, dated notes, and whitespace must validate.
+The direct parent must have a successful full run for the same PR, base,
 repository, and workflow. CI verifies the latest attempt and its `full-ci-<run>-<attempt>`
 artifact, including its digest and recorded source/base/merge identity. A release-mode
 run never supplies reusable full evidence. Missing, expired, or mismatched evidence and
@@ -260,9 +263,9 @@ step failed.
    single commit and push without a separate approval request, applying the guidelines
    exemption for CI fix commits above. Do not stop to satisfy a general Git approval rule
    already covered by the `release-pr` invocation.
-   Recheck branch, diff, and remote tips before writing; stage
-   only reviewed fix paths, use an English scoped Conventional Commit, and push only the
-   selected source branch without force or tags. Keep new version bumps and dated release
+   Recheck the open PR, local `dev` branch, diff, and remote tips before writing. Stage
+   only reviewed fix paths, use an English scoped Conventional Commit, and push only
+   to `origin/dev` without force or tags. Keep new version bumps and dated release
    sections out of pre-bump repair commits. Do not use `make release-commit` for code
    fixes. After a push failure, inspect local/remote state and retry only the remaining
    authorized push; do not create a duplicate commit or include unrelated work.
@@ -291,11 +294,10 @@ independent versions; do not require a sync bump for a web-only or helper-only c
 Changelog sections and release tags use the release date independently of numeric
 module versions. Use `## [YYYY-MM-DD]` for changelog headings and `vYYYY-MM-DD`
 for release tags.
-Private package manifests omit versions; helper release metadata is generated during the build. Use numeric `MAJOR.MINOR.PATCH`
-comparison, not string ordering. If a release branch name contains a version, reconcile it
-with the proposed version rather than renaming the branch silently.
+Private package manifests omit versions. The build generates helper release metadata.
+Compare `MAJOR.MINOR.PATCH` components numerically.
 
-Read the full `origin/main...source` diff and identify runtime or observable behavior changes
+Read the full `origin/main...origin/dev` diff and identify runtime or observable behavior changes
 for each module. Paths locate changes to inspect; they do not by themselves require bumps.
 Documentation, tests, formatting, behavior-preserving refactors, and tooling-only changes
 require no module bump unless they change shipped runtime behavior. Review shared changes
@@ -307,19 +309,19 @@ partial set of bumps leaves an affected module uncovered, identify the gap and i
 justified proposed target in the final approval package rather than stopping for a separate
 version question. Preserve valid committed and pending bumps.
 
-In both the approval package and PR body, list all modules in manifest order using a
-`Module` column and exactly two version columns: `Before release` and `After release`.
+In both the approval package and PR body, list all modules in manifest order.
+Use exactly three columns named `Module`, `Previous Version`, and `New Version`.
 Compare the release baseline with the final proposed/released version across the full PR,
 not just the final release commit. Bold every cell in a module's row only when its version
 increases; leave unchanged module rows unbolded. Keep intermediate versions, bump types,
 runtime impact, rationale, baseline references, and other explanations outside the table.
 For example:
 
-| Module   | Before release | After release |
-| -------- | -------------- | ------------- |
-| **sync** | **1.0.0**      | **1.1.0**     |
-| **web**  | **1.0.0**      | **1.1.0**     |
-| helper   | 1.0.0          | 1.0.0         |
+| Module   | Previous Version | New Version |
+| -------- | ---------------- | ----------- |
+| **sync** | **1.0.0**        | **1.1.0**   |
+| **web**  | **1.0.0**        | **1.1.0**   |
+| helper   | 1.0.0            | 1.0.0       |
 
 For each affected module, select the smallest appropriate increase from its `origin/main` version:
 
@@ -330,7 +332,7 @@ For each affected module, select the smallest appropriate increase from its `ori
 - **Patch:** backward-compatible fixes, security corrections, or maintenance without new
   capabilities.
 
-Explain the choice with concrete changes in `main...source`. An unversioned base needs an
+Explain the choice with concrete changes in `origin/main...origin/dev`. An unversioned base needs an
 explicitly identified initial version: normally 0.1.0 for the infrastructure milestone,
 never an unsupported claim of a finished 1.0 application. Compare with the previous published
 tag/release too when it predates `main`; label the PR commit range separately.
@@ -405,10 +407,10 @@ Present change lists, including highlights, release notes, and per-module behavi
 as ordinary bullet lists, never tables.
 Follow the repository PR template when present; otherwise include these useful parts:
 
-- **Version and rationale:** use the version table format above, with only before/after
-  versions and entire bumped module rows bolded. Put the selected increases and reasons in
-  prose or bullets outside the table. The release commit subject describes only that
-  commit's bumps; the table covers the release.
+- **Version and rationale:** follow the version table format above. Bold the entire row
+  for each module whose version increases. Explain each increase in prose or bullets
+  outside the table. The table covers the full release. The release commit subject
+  lists only the versions increased by that commit.
 - **Highlights and release notes:** final user/operator behavior from the changelog or an
   identified diff summary. Describe implemented scope, not proposed application contracts.
 - **Upgrade and deployment:** changed configuration, dependencies, numbered migrations,
@@ -425,7 +427,7 @@ and source/base SHAs. State exactly which files `release-commit` will stage
 (`versions.toml`, plus tracked `CHANGELOG.md` when present), its commit subject, and push destination.
 **Reach this fully prepared package before pausing for final version-bump confirmation.**
 If the concrete bump is not already explicitly authorized, ask for approval to run
-`make release-commit YES=1` (stage, commit, and push) for the named branch/version.
+`make release-commit YES=1` (stage, commit, and push) on `dev` for the proposed versions.
 **Stop and wait for the reply.** A timeout, missing reply, or invocation of `release-pr`
 alone is not final bump approval. Reuse approval already given for the same package.
 When the bump is already pushed or no bump is needed, continue to PR updates and final
@@ -452,8 +454,8 @@ The target previews the diff, rejects unrelated tracked/staged changes, stages o
 files, and commits the single-line message `release open-video-sync: <module> X.Y.Z | ...`
 without a body or `v` prefix. The subject lists only modules increased relative to HEAD,
 in worktree `versions.toml` order. At least one module must increase; all module downgrades
-are rejected. The selected branch is then pushed to origin.
-An existing remote source must match local HEAD before this commit. Do not bypass these
+are rejected. The target pushes `dev` to `origin/dev`.
+Before the commit, `origin/dev` must exist and match local `dev` at HEAD. Do not bypass these
 guards with a broad stage/commit or force push. On failure, inspect local/remote state and
 report the remaining action; a failed push retains the local release commit. Do not retry
 the whole release sequence or discard the approved files.

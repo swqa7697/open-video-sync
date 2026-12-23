@@ -246,7 +246,17 @@ func (f *fixture) readPlan(t *testing.T) plan {
 	return p
 }
 
-// These cases own the shortcut contract: all uncertainty must execute the full suite.
+func (f *fixture) requirePlanRejected(t *testing.T) {
+	t.Helper()
+	if err := f.run(context.Background(), []string{"plan"}); err == nil {
+		t.Fatal("invalid release PR must fail before choosing a mode")
+	}
+	if _, err := os.Stat(f.envMap["GITHUB_OUTPUT"]); !os.IsNotExist(err) {
+		t.Fatal("invalid release PR published a workflow mode")
+	}
+}
+
+// Reject invalid release sources. For valid PRs, uncertain evidence requires the full suite.
 func TestCIValidationModes(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -254,12 +264,25 @@ func TestCIValidationModes(t *testing.T) {
 		event   func(*fixture)
 		history func(*history)
 		want    string
+		reject  bool
 	}{
 		{name: "release-after-full", want: "release"},
 		{name: "historical-pr-association-empty", history: func(h *history) { h.noPRAssociation = true }, want: "release"},
 		{name: "ordinary-commit", spec: func(s *fixtureSpec) { s.message = "docs: update release notes" }},
-		{name: "dev-target", event: func(f *fixture) { f.event.Pull.Base.Ref = "dev" }},
-		{name: "fork", event: func(f *fixture) { f.event.Pull.Head.Repo.FullName = "fork/ovs" }},
+		{name: "topic-to-dev", event: func(f *fixture) {
+			f.event.Pull.Head.Ref, f.event.Pull.Base.Ref = "topic/player", "dev"
+		}},
+		{name: "fork-to-dev", event: func(f *fixture) {
+			f.event.Pull.Head.Repo.FullName, f.event.Pull.Base.Ref = "fork/ovs", "dev"
+		}},
+		{name: "release-branch-to-main", event: func(f *fixture) { f.event.Pull.Head.Ref = "release/1.1" }, reject: true},
+		{
+			name:   "topic-to-main",
+			spec:   func(s *fixtureSpec) { s.message = "fix: update player" },
+			event:  func(f *fixture) { f.event.Pull.Head.Ref = "topic/player" },
+			reject: true,
+		},
+		{name: "fork-dev-to-main", event: func(f *fixture) { f.event.Pull.Head.Repo.FullName = "fork/ovs" }, reject: true},
 		{name: "code-mixed-in", spec: func(s *fixtureSpec) { s.extra = true }},
 		{name: "file-mode-changed", spec: func(s *fixtureSpec) { s.mode = "100755" }},
 		{name: "changelog-deleted", spec: func(s *fixtureSpec) { s.removeNotes = true }},
@@ -287,6 +310,10 @@ func TestCIValidationModes(t *testing.T) {
 				f.saveEvent(t)
 			}
 			f.serveHistory(t, tc.history)
+			if tc.reject {
+				f.requirePlanRejected(t)
+				return
+			}
 			if err := f.run(context.Background(), []string{"plan"}); err != nil {
 				t.Fatal(err)
 			}
@@ -322,13 +349,7 @@ func TestCIRejectsInvalidReleaseMetadata(t *testing.T) {
 		{"empty-notes", func(s *fixtureSpec) { s.notes = "## [Unreleased]\n" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t, tc.change)
-			if err := f.run(context.Background(), []string{"plan"}); err == nil {
-				t.Fatal("invalid release metadata must fail before choosing a mode")
-			}
-			if _, err := os.Stat(f.envMap["GITHUB_OUTPUT"]); !os.IsNotExist(err) {
-				t.Fatal("invalid release published a workflow mode")
-			}
+			newFixture(t, tc.change).requirePlanRejected(t)
 		})
 	}
 }

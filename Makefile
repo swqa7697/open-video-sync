@@ -197,16 +197,16 @@ ci-plan: ## Select full or release validation for the current GitHub PR run
 ci-finish: ## Record completed CI checks and verify release source/base freshness
 	go -C $(SCRIPTS) run ./ci finish
 
-bump-major: ## Bump the selected module version in versions.toml; major (X.0.0); no Git mutations
+bump-major: ## On dev, bump the selected module in versions.toml to X.0.0 without Git mutations
 	go -C $(SCRIPTS) run ./release bump major $(MODULE)
 
-bump-minor: ## Bump the selected module version in versions.toml; minor (x.Y.0); no Git mutations
+bump-minor: ## On dev, bump the selected module in versions.toml to x.Y.0 without Git mutations
 	go -C $(SCRIPTS) run ./release bump minor $(MODULE)
 
-bump-patch: ## Bump the selected module version in versions.toml; patch (x.y.Z); no Git mutations
+bump-patch: ## On dev, bump the selected module in versions.toml to x.y.Z without Git mutations
 	go -C $(SCRIPTS) run ./release bump patch $(MODULE)
 
-release-commit: ## Preview, commit, and push release files (YES=1 confirms)
+release-commit: ## On dev, preview and commit release files and push to origin/dev (YES=1 confirms)
 	go -C $(SCRIPTS) run ./release commit $(if $(filter 1 true yes,$(YES)),--yes)
 
 release-tag: ## On clean latest main, confirm and push the changelog's vYYYY-MM-DD tag (no publication)

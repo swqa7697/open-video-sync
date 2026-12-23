@@ -127,13 +127,17 @@ func TestBumpRejectsInvalidPreparation(t *testing.T) {
 		{"overflow", "18446744073709551615.0.0\n", "major"},
 		{"invalid-part", "1.2.3\n", "feature"},
 		{"main", "1.2.3\n", "patch"},
+		{"release-topic", "1.2.3\n", "patch"},
 		{"detached", "1.2.3\n", "patch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, _ := releaseFixture(t, tc.v, "")
-			if tc.name == "main" {
+			switch tc.name {
+			case "main":
 				gitFixtureCommand(t, a.root, "", "checkout", "--quiet", "main")
-			} else if tc.name == "detached" {
+			case "release-topic":
+				gitFixtureCommand(t, a.root, "", "checkout", "--quiet", "-b", "release/1.3")
+			case "detached":
 				gitFixtureCommand(t, a.root, "", "checkout", "--quiet", "--detach")
 			}
 			state := fixtureState(t, a)
@@ -202,7 +206,7 @@ func btoi(value bool) int {
 }
 
 func TestReleaseCommitRejectsUnsafeContents(t *testing.T) {
-	for _, scenario := range []string{"no-bump", "comment-only", "downgrade", "helper-downgrade", "main", "unrelated-worktree", "unrelated-index", "remote-moved", "missing-notes", "deleted-notes", "untracked-notes", "invalid-date", "version-notes", "empty-latest-notes", "duplicate-date"} {
+	for _, scenario := range []string{"no-bump", "comment-only", "downgrade", "helper-downgrade", "main", "release-topic", "unrelated-worktree", "unrelated-index", "remote-missing", "remote-moved", "missing-notes", "deleted-notes", "untracked-notes", "invalid-date", "version-notes", "empty-latest-notes", "duplicate-date"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, remote := releaseFixture(t, "1.2.3\n", "")
 			writeFixture(t, a.root, "versions.toml", "1.3.0\n")
@@ -222,11 +226,17 @@ func TestReleaseCommitRejectsUnsafeContents(t *testing.T) {
 				}
 			case "main":
 				gitFixtureCommand(t, a.root, "", "checkout", "--quiet", "main")
+			case "release-topic":
+				gitFixtureCommand(t, remote, "", "update-ref", "refs/heads/release/1.3", "refs/heads/dev")
+				gitFixtureCommand(t, a.root, "", "checkout", "--quiet", "-b", "release/1.3")
 			case "unrelated-worktree":
 				writeFixture(t, a.root, "README.md", "unrelated edit\n")
 			case "unrelated-index":
 				blob := strings.TrimSpace(gitFixtureCommand(t, a.root, "staged edit\n", "hash-object", "-w", "--stdin"))
 				gitFixtureCommand(t, a.root, "", "update-index", "--cacheinfo", "100644,"+blob+",README.md")
+			case "remote-missing":
+				gitFixtureCommand(t, remote, "", "update-ref", "refs/heads/topic/refs/heads/dev", "refs/heads/dev")
+				gitFixtureCommand(t, remote, "", "update-ref", "-d", "refs/heads/dev")
 			case "remote-moved":
 				head := strings.TrimSpace(gitFixtureCommand(t, remote, "", "rev-parse", "refs/heads/dev"))
 				stream := "commit refs/heads/dev\ncommitter Release Test <release@example.invalid> 2 +0000\ndata 5\nmoved\nfrom " + head + "\n\ndone\n"

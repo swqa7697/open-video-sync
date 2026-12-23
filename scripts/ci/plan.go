@@ -11,8 +11,11 @@ import (
 
 func (a *app) choose(ctx context.Context, current record, event pullEvent) (plan, error) {
 	p := plan{Record: current, Reason: "ordinary pull request"}
-	if event.Pull.Base.Ref != "main" || event.Pull.Head.Repo.FullName != current.Repository {
+	if event.Pull.Base.Ref != "main" {
 		return p, nil
+	}
+	if event.Pull.Head.Ref != "dev" || event.Pull.Head.Repo.FullName != current.Repository {
+		return p, errors.New("pull requests into main must come from dev in the same repository")
 	}
 	message, err := a.git(ctx, "show", "-s", "--format=%B", current.SourceSHA)
 	if err != nil {
