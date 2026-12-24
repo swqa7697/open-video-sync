@@ -1,6 +1,6 @@
 # Helper module
 
-The private `@ovs/helper` pnpm package owns the instance-scoped Bilibili and AGE TV Tampermonkey script, bounded media delivery, bridge JSON parser, and shared video codec allowlist.
+The private `@ovs/helper` pnpm package owns the instance-scoped Tampermonkey script for online video sources, bounded media delivery, bridge JSON parser, and shared video codec allowlist.
 
 Run these commands from the repository root:
 
@@ -14,43 +14,25 @@ The script includes the launcher, bridge parser, codec allowlist, release versio
 The package exports `@ovs/helper/bridge-json`, `@ovs/helper/media-codecs`, `@ovs/helper/age-sites`, and `@ovs/helper/release` for the frontend.
 Generated metadata is not a second version source. The bridge protocol version remains separate from the release version.
 
+Install the current helper from the OVS instance and reload the page. Keep the existing `OVS Bilibili {{ORIGIN}}` script name and namespace so one installation supports all online video sources.
+
 ## AGE TV
 
-Install the current helper from the OVS instance and reload the page.
-The helper keeps the existing **OVS Bilibili** script identity so one installation handles both providers.
-Top-level AGE TV detail and play pages offer **Watch in OVS** in a floating menu.
-The launcher imports only the series ID and, on play pages, the source number and episode.
-Neither provider page receives the privileged bridge.
+The helper resolves series and episode links by stable source key and supports unencrypted MPEG-TS HLS from `lzm3u8`.
+[Link aliases](age-sites.js) grant no network access. Review the site, player and CDN origins separately before rebuilding and reinstalling the helper.
 
-`age-sites.js` separates pasted link aliases from the reviewed site, player and CDN origins.
-The build generates AGE TV `@match` and `@connect` declarations from those origins.
-Changing a pasted link alias grants no network access. Review changes to each origin and its path restrictions independently.
-Rebuild and reinstall the instance helper after a change.
+## Bilibili videos and bangumi
 
-The browser resolves the current catalog for each preview and open. It maps the stable source key back to the current numbered play link.
-Only the `lzm3u8` source with a clear, complete MPEG-TS HLS playlist on a reviewed CDN is supported.
-Unsupported sources stay visible in the catalog. The helper never switches to another source or fetches encryption keys.
-It reads the player address from the selected play page as text. It never runs provider code.
-
-The read-only `ageCatalog` and `agePreview` calls leave active playback in place.
-`ageOpen` returns a handle, duration, and a rebuilt playlist with numbered segment names.
-Original addresses, cookies and query strings remain inside the helper.
-`ageBytes` uses the active handle and seek generation. It transfers at most 256 KiB per call and retains at most two segments of up to 16 MiB each.
-The helper checks TS packet boundaries and rejects redirects. It refreshes expired addresses once within the same read deadline, requiring unchanged timing and segment paths.
-Seeking or replacing media cancels obsolete work.
-
-## Bilibili
-
-On top-level `https://www.bilibili.com/video/` and `/bangumi/play/` pages, the helper adds a small **OVS** action to the video's action bar. Use Bilibili's neutral text, surface, and hover colors; show the site menu only after activation. A compact neutral floating fallback remains available until an action bar appears. Follow delayed rendering and action-bar replacement during in-page navigation, dismiss the menu on outside input or Escape, and keep it within the viewport. Helpers from different OVS instances share one menu and register distinct full origins. Selecting a site opens its `/import` page with only the current BV and part, episode ID, or season ID in the fragment. The launcher reads the current URL at activation, so Bilibili navigation within the page uses the selected video. The Bilibili branch never registers the privileged playback bridge or makes provider requests. Install the updated helper from each OVS instance to add its menu entry.
+On top-level `/video/` and `/bangumi/play/` pages at `https://www.bilibili.com`, the helper adds a small **OVS** action to the video's action bar. Use the site's neutral text, surface, and hover colors. Show the site menu only after activation. A compact neutral floating fallback remains available until an action bar appears. Follow delayed rendering and action-bar replacement during in-page navigation, dismiss the menu on outside input or Escape, and keep it within the viewport. Helpers from different OVS instances share one menu and register distinct full origins. Selecting a site opens its `/import` page with only the current BV and part, episode ID, or season ID in the fragment. The launcher reads the URL at activation to follow in-page navigation. It never registers the privileged playback bridge or makes provider requests. Install the updated helper from each OVS instance to add its menu entry.
 
 Candidate video previews use a read-only bridge operation. They return bounded metadata without taking playback ownership or creating a stream handle. Closing or rejecting a preview preserves the current player's requests and handle.
 
 Selected-track metadata can include bounded numeric bitrate and frame rate. The browser-local `statistics` operation requires the active media handle and generation and returns only cumulative media response bytes and a monotonic sample timestamp. Count actual audio/video requests once, including observed progress before cancellation and repeated network transfers. Serving cached read-ahead bytes does not add another download. API, thumbnail, and danmaku requests do not enter this counter. Source addresses and platform credentials stay inside the helper.
 
 Bangumi previews accept `seasonId` or `episodeId` with `part:1`. Resolve `/pgc/view/web/season` locally, selecting the first main episode for a season input. Return concrete BV/CID and `episodeId`. Opens and expiry refreshes retain that EP, validate its BV mapping, and use `/pgc/player/web/playurl`. Episode-list entries also carry their EP. Keep each participant's own session and reject platform denials and trial-only (`is_preview`) streams. PGC responses use the existing 1 MiB JSON bound and resolution deadline. Signed URLs and provider objects remain inside the helper.
-Video metadata responses allow up to 4 MiB because Bilibili includes collection details. Collections above 500 episodes are omitted from the page without blocking the selected video. If the video metadata response exceeds 4 MiB, abort it and use `/x/player/pagelist` to resolve only the selected BV/part, without a collection list. This fallback retains the original resolution deadline and its own 1 MiB response bound. Other JSON responses retain the 1 MiB limit; media and thumbnail bounds remain separate. Access, network, and malformed-response errors do not trigger the fallback.
+Video metadata responses can include collection details and allow up to 4 MiB. Collections above 500 episodes are omitted from the page without blocking the selected video. If the video metadata response exceeds 4 MiB, abort it and use `/x/player/pagelist` to resolve only the selected BV/part, without a collection list. This fallback retains the original resolution deadline and its own 1 MiB response bound. Other JSON responses retain the 1 MiB limit; media and thumbnail bounds remain separate. Access, network, and malformed-response errors do not trigger the fallback.
 
-Progress-bar thumbnails use separate `thumbnails` and `thumbnail` operations bound to the current media handle. Use the image addresses, cell dimensions, and grid layout returned by Bilibili's videoshot API. Permit HTTPS image addresses in `hdslb.com` and its subdomains without hardcoding individual CDN hosts, paths, extensions, query parameters, or image resolutions. Image locations remain in helper memory; return opaque per-origin group IDs with the geometry. Run downloads independently per source origin, with two active requests per origin and no shared download cap or cross-source cancellation. The background producer uses the same per-origin grouping for its bridge replies and download workers, separately from foreground control replies. Transfer each sheet in chunks up to 256 KiB with a 4 MiB per-image response bound; release helper transfer bytes after the last chunk. Cache all completed compressed sheets in adapter memory and decode only the hovered cell. Video pumping and seeking do not gate independent CDN work. Retry transient metadata and image failures with capped backoff, retaining completed sheets and allowing other origins to continue. Cache updates refresh stationary previews. Replacement or disposal cancels owned work and releases cached images. Video loading and readiness never wait for thumbnails. Install the updated helper to enable Bilibili seek previews.
+Progress-bar thumbnails use separate `thumbnails` and `thumbnail` operations bound to the current media handle. Use the image addresses, cell dimensions, and grid layout returned by Bilibili’s `/x/player/videoshot` API. Permit HTTPS image addresses in `hdslb.com` and its subdomains without hardcoding individual CDN hosts, paths, extensions, query parameters, or image resolutions. Image locations remain in helper memory; return opaque per-origin group IDs with the geometry. Run downloads independently per source origin, with two active requests per origin and no shared download cap or cross-source cancellation. The background producer uses the same per-origin grouping for its bridge replies and download workers, separately from foreground control replies. Transfer each sheet in chunks up to 256 KiB with a 4 MiB per-image response bound; release helper transfer bytes after the last chunk. Cache all completed compressed sheets in adapter memory and decode only the hovered cell. Video pumping and seeking do not gate independent CDN work. Retry transient metadata and image failures with capped backoff, retaining completed sheets and allowing other origins to continue. Cache updates refresh stationary previews. Replacement or disposal cancels owned work and releases cached images. Video loading and readiness never wait for thumbnails. Install the updated helper to enable seek previews.
 Previews and opens check exact MediaSource codec support. Select the requested playable quality or the highest playable quality, then prefer AV1, HEVC, and AVC in that order. Keep the selected video and audio representations when refreshing expired locations.
 
 Preview and open resolve metadata through two sequential API requests, or three when the single-video fallback is needed, within a shared 24-second helper budget. Their frontend bridge allows 30 seconds. Each network request still has a 12-second maximum. Byte operations keep their separate 12-second total budget and 15-second bridge deadline.

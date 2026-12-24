@@ -122,7 +122,7 @@ const matches = computed<Option[]>(() => {
     label: match.command.label,
     detail: match.selection
       ? 'seriesId' in match.selection
-        ? `${t('media.age')} · ${selectionInput(match.selection)}`
+        ? selectionInput(match.selection)
         : `${selectionInput(match.selection)} · ${t('player.part', { part: match.selection.part })}`
       : match.command.detail,
     icon: match.command.icon,

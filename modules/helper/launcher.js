@@ -6,16 +6,12 @@ export function mountLauncher(origin, ageSite, parseAgeURL) {
     ? {
         action: '在 OVS 中观看',
         sites: '选择 OVS 站点',
-        invalid: age
-          ? '请先打开有效的 AGE TV 视频页。'
-          : '请先打开有效的 B 站视频页。',
+        invalid: '请先打开支持的视频页面。',
       }
     : {
         action: 'Watch in OVS',
         sites: 'Choose an OVS site',
-        invalid: age
-          ? 'Open a supported AGE TV video first.'
-          : 'Open a supported Bilibili video first.',
+        invalid: 'Open a supported video page first.',
       };
   function destination() {
     const url = new URL(location.href);

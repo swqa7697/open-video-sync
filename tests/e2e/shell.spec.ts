@@ -565,6 +565,14 @@ test('independent identities manage a private room over direct HTTP', async ({
     await expect(page.locator('#bilibili-url')).toBeFocused();
     await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
     await expect(page.locator('#bilibili-part')).toHaveValue('2');
+    const sources = page.getByRole('button', { name: 'Supported sources' });
+    await sources.press('Enter');
+    await expect(
+      page.getByRole('dialog', { name: 'Supported sources' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sources).toBeFocused();
+    await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
     await page.keyboard.press('Escape');
     const unchangedMedia = await (
       await page.request.get(`/api/v1${new URL(roomURL).pathname}`)

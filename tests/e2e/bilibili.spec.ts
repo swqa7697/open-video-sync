@@ -386,9 +386,10 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
       await expect(page.locator('video')).toHaveJSProperty('paused', true);
     }
     expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThan(1);
+    await expect(page.locator('.source-label')).toHaveText('ONLINE VIDEO');
     await openPlayerMenu(page);
     const original = playerMenu.getByRole('menuitem', {
-      name: 'Open on Bilibili',
+      name: 'Open original page',
       exact: true,
     });
     await expect(original).toHaveAttribute(
@@ -1611,7 +1612,9 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
   await page
     .getByRole('button', { name: 'Preview video', exact: true })
     .click();
-  await expect(page.getByRole('alert')).toContainText('Sign in to Bilibili');
+  await expect(page.getByRole('alert')).toContainText(
+    'Sign in to the video site',
+  );
   // Synthetic stable metadata isolates automatic entry from live provider availability.
   const session = await (await page.request.get('/api/v1/me')).json();
   const created = await page.request.post('/api/v1/rooms', {
@@ -1645,7 +1648,9 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
     'data-state',
     'access_denied',
   );
-  await expect(page.getByRole('alert')).toContainText('Sign in to Bilibili');
+  await expect(page.getByRole('alert')).toContainText(
+    'Sign in to the video site',
+  );
   await expect(page.locator('.roster')).toContainText(
     'Platform access unavailable',
   );

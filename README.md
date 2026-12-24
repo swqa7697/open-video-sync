@@ -32,7 +32,7 @@ The initial release is in development. OVS supports:
 
 - **Private rooms** with reusable invitation links and codes, without registration.
 - **Synchronized play, pause, seeking, and playback speed**, with optional waiting for everyone.
-- **Local files, Bilibili and AGE TV** with shared episode selection for online videos and quality controls and danmaku on Bilibili.
+- **Local files and online video sources** with shared episode selection for online videos. Quality controls and danmaku depend on the source.
 - **Host controls** for room settings, invitations, and participants, with separate playback and video selection permissions.
 - **English and Simplified Chinese**, light and dark modes, and browser-local preferences.
 
@@ -71,7 +71,7 @@ Replace the example address with your server's address. Direct HTTP works withou
 ## Watch together
 
 1. Open OVS and optionally set a display name. Your browser remembers your anonymous identity.
-2. Choose **Online** for a Bilibili or AGE TV link, or **Local file** for a file on your device. Preview the video, then create a room.
+2. Choose **Online** to paste a video link or identifier, or **Local file** for a file on your device. Preview the video, then create a room.
 3. Share the invitation link or code. Participants open the link or paste the code on the home page.
 4. Each participant prepares the video. For local playback, everyone selects their own copy of the same file.
 5. Select **Play**. The host chooses whether everyone can control playback, change videos and episodes, and whether to wait for everyone.
@@ -92,27 +92,19 @@ old history. Each video still uses your own access to the platform when opened a
 
 ### Online playback
 
-Each participant installs the instance-specific **OVS playback helper** in Tampermonkey. If you already installed **OVS Bilibili**, update the same script from your OVS site, review the additional site permissions and reload OVS. One installation handles both platforms. Each participant uses their own platform access. Credentials stay in the browser. Local files work without the helper.
+Each participant installs the **OVS playback helper** in Tampermonkey from the OVS site they use. If you already have the helper, update the existing script. Review the site permissions and reload OVS. One installation covers all supported online video sources. Each participant uses their own account where required. Credentials stay in the browser. Local files work without the helper.
 
-Paste a link in **Online** or Quick actions. OVS recognizes the platform automatically. You can also use the **OVS** menu on Bilibili video and bangumi pages or AGE TV series and episode pages. Select your OVS site to preview the video, then create a room or confirm replacement in a room where you can change videos. Replacements start paused at zero. An existing room tab submits the change through its current connection. If no room tab responds, OVS offers to open the room here and take over your playback connection. An unconfirmed result keeps the original request available for checking.
+Paste a full video link or identifier in **Online** or **Quick actions**. OVS recognizes the source automatically. Preview the video and confirm the part or episode. A season link starts at the first main episode. If a series offers multiple playback sources, review the suggested source before confirming. An episode link keeps your source and episode selection.
 
-#### AGE TV
+Choose **Change video** to switch the playback source for everyone. OVS never switches sources automatically because different sources can have different cuts or durations. Each participant needs access to the full video. If access fails, check sign-in, membership, purchase, and region requirements on the video site.
 
-Paste a series link such as `https://www.agedm.io/detail/<series-id>` or an episode link ending in `/play/<series-id>/<source-number>/<episode>`. A series preview suggests the first supported source and its first episode. An episode link keeps your selection. Review the episode and source before confirming. Use **Change video** to change the source for everyone.
+You can also open the **OVS** menu on a supported video, series, or episode page. Select your OVS site to preview the video, then create a room or confirm replacement in a room where you can change videos. Use **Open original page** in the player menu to return to the video site.
 
-OVS currently supports **计算云** (`lzm3u8`) when the site supplies a clear, complete MPEG-TS HLS playlist on a recognized CDN and your browser can decode the video. Other sources are marked unavailable. A different source can have a different cut or duration, so OVS never switches sources automatically. Use **Open on AGE TV** in the player menu to check the original episode.
+When available, use **Quality** to select a playable quality for your browser. Use the danmaku toggle to show or hide comments and the chat bubble with a gear to change display preferences. The player menu also offers **Reload danmaku** for videos with comments.
 
-OVS reads links from `age.tv`, `agefans.com` and `agedm.com` locally and uses the [current AGE site](https://github.com/agefanscom/website) for lookups. A website address change does not change your OVS server address. The AGE site, player and CDN can move independently. If an address becomes unsupported, check for an OVS update and reinstall the bundled helper.
+Replacements start paused at zero. An existing room tab submits the change through its current connection. If no room tab responds, OVS offers to open the room here and take over your playback connection. An unconfirmed result keeps the original request available for checking.
 
-#### Bilibili
-
-Paste a normal video link or BV identifier, or a bangumi link in the form `https://www.bilibili.com/bangumi/play/ss<season-id>`. Bare `ss<season-id>` (season) and `ep<episode-id>` (episode) identifiers also work; replace the placeholders with the video's decimal IDs. Season links select the first main episode; members with video selection permission can switch through Episodes. OVS preserves the selected episode when members join or reload. Each member needs their own access, including any required login, subscription, purchase, and region eligibility. A restricted or trial-only response leaves that member unready. Install the updated helper for bangumi support.
-
-OVS automatically adjusts buffering and tries available CDN alternatives when delivery is too slow or fails. After upgrading OVS, install the updated helper when prompted, then reload the page.
-
-The video menu also offers **Open on Bilibili**, the local danmaku visibility toggle, and **Reload danmaku**. Click the danmaku toggle in the player controls to show or hide comments. Click the separate danmaku settings button, shown as a chat bubble with a gear, to open display preferences. Neither button opens settings on hover or long press.
-
-#### Switching episodes on either platform
+#### Switching episodes
 
 For videos with multiple episodes, select **Episodes** in the player controls to open the episode menu. The menu marks the current episode and uses the same style as the quality and playback-speed menus. The player button is visible to members with video selection permission. Everyone can browse the sidebar episode list; members without permission cannot select an episode. Selecting another episode starts it automatically from the beginning and respects **Wait for everyone**. If the browser blocks autoplay, select **Enable playback**.
 
@@ -158,7 +150,7 @@ Use **Browser-window fullscreen** in the player controls or press <kbd>S</kbd> t
 | `OVS_LOG_LEVEL`       | `info`     | `debug`, `info`, `warn`, `error` |
 | `OVS_TRUSTED_PROXIES` | Empty      | Trusted reverse-proxy CIDRs      |
 
-Older OVS builds cannot read saved AGE TV selections or history. Keep a pre-upgrade backup if you may need to downgrade.
+Older OVS builds cannot read saved selections or history entries that include a playback source key. Keep a pre-upgrade backup if you may need to downgrade.
 
 The Compose example supplies `OVS_PUBLIC_ORIGIN=http://127.0.0.1:8080` by default. See the [deployment guide](deploy/README.md) for proxy settings, HTTPS, logs, and updates.
 

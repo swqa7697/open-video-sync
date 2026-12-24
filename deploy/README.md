@@ -331,4 +331,4 @@ It checks HTTPS pages, the `Secure` cookie, the helper scope, trusted-proxy clie
 Both checks retain sanitized evidence under ignored `.misc/` and remove their containers, networks, and volumes.
 Certificate issuance and DNS belong to the operator's Caddy installation.
 Release acceptance ran Chrome and Firefox journeys over direct LAN HTTP and through a host Caddy with a local certificate authority. That Caddy proxied to the Compose behind host Caddy setup above, with the Compose gateway as the trusted `/32`.
-The journeys included live Bilibili with danmaku and room socket reconnects after `caddy reload`. An existing Caddy installation uses the same site block, but it was not tested separately.
+The journeys included live Bilibili playback with danmaku and room socket reconnects after `caddy reload`. An existing Caddy installation uses the same site block, but it was not tested separately.

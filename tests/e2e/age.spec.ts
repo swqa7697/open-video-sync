@@ -111,12 +111,13 @@ test('AGE TV previews the shared source, then loads the same episode on two inde
       timeout: 15000,
     });
     await expect(page.locator('.video-description')).toContainText('Studio');
+    await expect(page.locator('.source-label')).toHaveText('ONLINE VIDEO');
     await expect(page.locator('.danmaku-control,.quality-trigger')).toHaveCount(
       0,
     );
     await openPlayerMenu(page);
     await expect(
-      page.getByRole('menuitem', { name: 'Open on AGE TV' }),
+      page.getByRole('menuitem', { name: 'Open original page' }),
     ).toHaveAttribute('href', 'https://www.agedm.io/play/9000000000001/6/1');
     await page.keyboard.press('Escape');
     const other = await guest.newPage();

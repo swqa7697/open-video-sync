@@ -76,7 +76,7 @@ const mediaText = (media: MediaDescriptor | null | undefined): string =>
     : media.kind === 'local'
       ? t('common.localFile')
       : media.kind === 'age'
-        ? `AGE TV · ${t('age.episodeNumber', { episode: media.episode })} · ${t('media.sourceName')} ${media.sourceKey}`
+        ? `${t('age.episodeNumber', { episode: media.episode })} · ${t('media.sourceName')} ${media.sourceKey}`
         : media.episodeId
           ? `EP${media.episodeId}`
           : `${media.bvid} · ${t('import.part', { part: media.part })}`;
@@ -85,7 +85,7 @@ const selectionText = computed(() => {
   if (!media) return '';
   const label =
     media.kind === 'age' && sourceName.value && episodeTitle.value
-      ? `${t('media.age')} · ${episodeTitle.value} · ${t('media.sourceName')} ${sourceName.value}`
+      ? `${episodeTitle.value} · ${t('media.sourceName')} ${sourceName.value}`
       : mediaText(media);
   return previewTitle.value ? `${previewTitle.value} · ${label}` : label;
 });
@@ -259,14 +259,7 @@ onUnmounted(() => {
 <template>
   <section class="import-panel" aria-labelledby="import-title">
     <div class="import-heading">
-      <p class="eyebrow">
-        {{
-          initialImport.selection && 'seriesId' in initialImport.selection
-            ? t('media.age')
-            : t('media.bilibiliLabel')
-        }}
-        → OVS
-      </p>
+      <p class="eyebrow">{{ t('media.onlineLabel') }} → OVS</p>
       <h1 id="import-title">{{ t('import.title') }}</h1>
       <FormFeedback :text="t('import.hint')" :announce="false" />
     </div>

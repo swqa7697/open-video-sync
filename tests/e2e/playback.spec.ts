@@ -160,7 +160,7 @@ test('two independent local players match, play, change speed, seek, pause, reco
     await expect(playerMenu).toBeVisible();
     await expect(playerMenu.getByRole('menuitem')).toHaveCount(2);
     await expect(
-      playerMenu.getByRole('menuitem', { name: 'Open on Bilibili' }),
+      playerMenu.getByRole('menuitem', { name: 'Open original page' }),
     ).toHaveCount(0);
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');

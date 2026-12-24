@@ -156,7 +156,7 @@ export function ageLoader(delivery: AgeDelivery, Stats: typeof LoadStats) {
               ? reason
               : new HelperError('invalid-reply');
           callbacks.onError(
-            { code: 0, text: 'AGE segment unavailable' },
+            { code: 0, text: 'Video segment unavailable' },
             context,
             null,
             stats,

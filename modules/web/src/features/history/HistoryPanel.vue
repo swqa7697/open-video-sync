@@ -250,12 +250,6 @@ onMounted(() => void history.load());
               {{ videoTitle(entry.video) }}
             </span>
             <span class="history-episode" :title="entry.video.episodeTitle">
-              {{
-                entry.video.kind === 'age'
-                  ? t('media.age')
-                  : t('media.bilibili')
-              }}
-              ·
               <template v-if="entry.video.kind === 'age'">
                 {{
                   entry.video.episodeTitle ||

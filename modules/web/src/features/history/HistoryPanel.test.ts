@@ -127,7 +127,7 @@ test('history browsing preserves exact selections and offers personal management
     expect(useHistoryStore(pinia).entries).toEqual([part, age]);
     await wrapper.get('input[type="search"]').setValue('Age TV 90000001');
     expect(wrapper.findAll('.history-video')).toHaveLength(1);
-    expect(wrapper.get('.history-video').text()).toContain('AGE TV');
+    expect(wrapper.get('.history-episode').text()).toBe('第2集 · studio');
     vi.spyOn(HelperBridge.prototype, 'hello').mockResolvedValue();
     const source = {
       source: 1,

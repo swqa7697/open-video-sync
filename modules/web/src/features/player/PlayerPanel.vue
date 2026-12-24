@@ -285,26 +285,23 @@ function online(
 const contextItems = computed<PlayerMenuItem[]>(() => {
   const media = current.value.media;
   return [
-    ...(media?.kind === 'age'
+    ...(online(media)
       ? [
           {
             id: 'original',
-            label: t('player.openAge'),
+            label: t('player.openOriginal'),
             icon: 'arrow',
-            href: ageInfo.value?.original ?? ageDetailURL(media.seriesId),
+            href:
+              media.kind === 'age'
+                ? (ageInfo.value?.original ?? ageDetailURL(media.seriesId))
+                : media.episodeId
+                  ? `https://www.bilibili.com/bangumi/play/ep${media.episodeId}`
+                  : `https://www.bilibili.com/video/${media.bvid}?p=${media.part}`,
           },
         ]
       : []),
     ...(media?.kind === 'bilibili'
       ? [
-          {
-            id: 'original',
-            label: t('player.openBilibili'),
-            icon: 'arrow',
-            href: media.episodeId
-              ? `https://www.bilibili.com/bangumi/play/ep${media.episodeId}`
-              : `https://www.bilibili.com/video/${media.bvid}?p=${media.part}`,
-          },
           {
             id: 'danmaku',
             label: t(
@@ -2478,12 +2475,10 @@ onUnmounted(() => {
     <div ref="details" class="player-details">
       <div class="video-information">
         <div class="video-description">
-          <span class="source-label">{{
-            current.media?.kind === 'local'
+          <span v-if="current.media" class="source-label">{{
+            current.media.kind === 'local'
               ? t('common.localFileLabel')
-              : current.media?.kind === 'age'
-                ? t('media.age')
-                : t('media.bilibiliLabel')
+              : t('media.onlineLabel')
           }}</span>
           <span
             v-if="videoCodec"

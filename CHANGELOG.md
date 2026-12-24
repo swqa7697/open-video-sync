@@ -8,7 +8,12 @@ with date-only release sections. Module versions use [Semantic Versioning](https
 
 ### Added
 
-- Watch AGE TV alongside Bilibili through the **Online** picker, Quick actions, or the OVS menu on AGE TV. Preview an episode and source, watch together, switch episodes, and reopen exact selections from watch history. Update the existing Tampermonkey helper and reload OVS. Playback currently supports clear HLS on the 计算云 source.
+- Add a **Supported sources** dialog to the **Online** picker to show accepted links and identifiers.
+
+### Changed
+
+- Extend online playback to AGE TV series and episode links. Update the Tampermonkey helper and reload OVS.
+- Use **Online video** and **Open original page** across sites. Omit site names from watch history and Quick actions.
 
 ## [2026-11-08]
 

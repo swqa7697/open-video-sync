@@ -3,6 +3,7 @@ import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 import FormFeedback from '../../components/FormFeedback.vue';
 import Icon from '../../components/Icon.vue';
+import Modal from '../../components/Modal.vue';
 import {
   errorMessage,
   LocalizedError,
@@ -42,6 +43,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ history: []; current: [] }>();
 const historyOpen = ref(false);
+const sourcesOpen = ref(false);
 const source = ref<'online' | 'local'>('online');
 const url = ref(''),
   part = ref(1),
@@ -60,13 +62,6 @@ const ageSource = computed(() =>
 const ageEpisode = computed(() =>
   ageSource.value?.episodes.find((item) => item.episode === episode.value),
 );
-const provider = computed(() => {
-  try {
-    return 'seriesId' in parseOnline(url.value, 1) ? 'age' : 'bilibili';
-  } catch {
-    return undefined;
-  }
-});
 // A source key from history takes precedence over the series page's current display order.
 let ageSelection: AgeSelection | undefined;
 let file: File | undefined,
@@ -357,14 +352,36 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
             "
             :tone="error ? 'error' : working || !summary ? 'hint' : 'success'"
           />
-          <span class="provider" :class="{ detected: provider }">
-            {{
-              provider
-                ? t(provider === 'age' ? 'media.age' : 'media.bilibili')
-                : [t('media.bilibili'), t('media.age')].join(' · ')
-            }}
-          </span>
+          <button
+            v-else
+            type="button"
+            class="quiet sources-trigger"
+            :aria-label="t('media.supportedSources')"
+            aria-haspopup="dialog"
+            @click="sourcesOpen = true"
+          >
+            <Icon name="info" :size="16" /><span>{{
+              t('media.supportedSources')
+            }}</span>
+          </button>
         </div>
+        <Modal
+          v-if="sourcesOpen"
+          class="sources-dialog"
+          :title="t('media.supportedSources')"
+          @close="sourcesOpen = false"
+        >
+          <ul class="source-list">
+            <li>
+              <strong>{{ t('media.bilibili') }}</strong>
+              <span>{{ t('media.videoLinks') }}</span>
+            </li>
+            <li>
+              <strong>{{ t('media.age') }}</strong>
+              <span>{{ t('media.seriesLinks') }}</span>
+            </li>
+          </ul>
+        </Modal>
         <div class="input-action media-input">
           <input
             id="bilibili-url"

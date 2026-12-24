@@ -2,7 +2,7 @@
 // @name OVS Bilibili {{ORIGIN}}
 // @namespace ovs-bilibili-{{ORIGIN}}
 // @version {{HELPER_VERSION}}
-// @description Browser-local Bilibili and AGE TV playback and video import for one OVS instance
+// @description Import and play online videos in your browser with one OVS instance
 // @match {{MATCH}}
 // @match https://www.bilibili.com/video/*
 // @match https://www.bilibili.com/bangumi/play/*

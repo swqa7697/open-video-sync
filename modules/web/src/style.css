@@ -695,6 +695,12 @@ main {
   .source-tabs svg {
     display: none;
   }
+  .sources-trigger {
+    width: 44px;
+  }
+  .sources-trigger span {
+    display: none;
+  }
 }
 .history-back {
   margin-bottom: 10px;
@@ -950,14 +956,33 @@ main {
 .online-label label {
   margin-bottom: 0;
 }
-.online-label .provider {
+.online-label .sources-trigger {
   flex: none;
-  color: var(--muted);
-  font-size: 0.7rem;
+  min-height: 32px;
+  padding: 0 4px;
+  gap: 4px;
+  color: var(--primary);
+  font-size: 0.75rem;
   font-weight: 500;
 }
-.online-label .detected {
-  color: var(--primary);
+.sources-dialog {
+  max-width: 360px;
+}
+.source-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.source-list li + li {
+  border-top: 1px solid var(--subtle-border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.source-list span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 .age-options {
   display: grid;
