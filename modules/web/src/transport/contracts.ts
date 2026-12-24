@@ -55,6 +55,7 @@ export function isPlatformMedia(
   return media?.kind === 'bilibili' || media?.kind === 'age';
 }
 
+export type DirectMedia = Extract<MediaDescriptor, { kind: 'direct' }>;
 export type AgeMedia = Extract<MediaDescriptor, { kind: 'age' }>;
 
 const maxDurationMs = 604_800_000;

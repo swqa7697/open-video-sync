@@ -1,4 +1,5 @@
 import { LocalizedError, message } from '../../i18n';
+import type { DirectMedia, DirectSelection } from '../../transport/contracts';
 import type {
   PlayerCapabilities,
   ReadinessStatus,
@@ -40,7 +41,7 @@ export class LocalAdapter implements PlayerAdapter {
     canShowDanmaku: false,
     positionResolutionMs: 40,
   };
-  private url: string | undefined;
+  private objectURL: string | undefined;
   private thumbnails: LocalThumbnails | undefined;
   private disposed = false;
   private lifetime = new AbortController();
@@ -80,13 +81,33 @@ export class LocalAdapter implements PlayerAdapter {
       );
   }
   async load(file: File, signal: AbortSignal): Promise<void> {
+    this.objectURL = URL.createObjectURL(file);
+    await this.loadSource(this.objectURL, signal);
+  }
+  async loadDirect(
+    selection: DirectSelection,
+    signal: AbortSignal,
+  ): Promise<DirectMedia> {
+    try {
+      await this.loadSource(selection.url, signal);
+    } catch (error) {
+      if (this.disposed || signal.aborted) throw error;
+      throw new LocalizedError(message('media.directFailed'));
+    }
+    return {
+      kind: 'direct',
+      url: selection.url,
+      durationMs: this.getState().durationMs,
+    };
+  }
+  private async loadSource(url: string, signal: AbortSignal): Promise<void> {
     this.frameSample = undefined;
     this.estimatedFrameRate = undefined;
     this.status = 'loading';
-    this.url = URL.createObjectURL(file);
-    this.thumbnails = new LocalThumbnails(this.url);
-    this.video.src = this.url;
-    await this.wait('loadeddata', signal);
+    // Native media loading works across origins without granting script access.
+    await this.wait('loadeddata', signal, () => {
+      this.video.src = url;
+    });
     if (this.disposed || signal.aborted)
       throw new DOMException('Cancelled', 'AbortError');
     const duration = this.video.duration * 1000;
@@ -99,6 +120,7 @@ export class LocalAdapter implements PlayerAdapter {
       this.status = 'unsupported';
       throw new LocalizedError(message('local.unsupported'));
     }
+    this.thumbnails = new LocalThumbnails(url);
     this.status = 'ready';
   }
   getStatistics(): PlayerStatistics {
@@ -137,7 +159,7 @@ export class LocalAdapter implements PlayerAdapter {
   }
   async play(): Promise<void> {
     if (this.disposed) throw new DOMException('Disposed', 'AbortError');
-    const ownedURL = this.url;
+    const ownedURL = this.objectURL;
     try {
       await this.video.play();
       if (this.disposed) {
@@ -222,8 +244,8 @@ export class LocalAdapter implements PlayerAdapter {
     this.video.pause();
     this.video.removeAttribute('src');
     this.video.load();
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = undefined;
+    if (this.objectURL) URL.revokeObjectURL(this.objectURL);
+    this.objectURL = undefined;
   }
   private wait(
     event: string,

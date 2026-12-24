@@ -13,6 +13,7 @@ import Icon from '../../components/Icon.vue';
 import { vKeyboardBoundary } from '../../components/overlay-keyboard';
 import { errorMessage, t, translate } from '../../i18n';
 import { episodeKey, sameEpisode, selectionInput } from '../../player/online';
+import { maxDirectURLBytes } from '../../transport/contracts';
 import {
   searchCommands,
   searchEpisodes,
@@ -121,9 +122,11 @@ const matches = computed<Option[]>(() => {
     id: match.command.id,
     label: match.command.label,
     detail: match.selection
-      ? 'seriesId' in match.selection
-        ? selectionInput(match.selection)
-        : `${selectionInput(match.selection)} · ${t('player.part', { part: match.selection.part })}`
+      ? 'url' in match.selection
+        ? new URL(match.selection.url).hostname
+        : 'seriesId' in match.selection
+          ? selectionInput(match.selection)
+          : `${selectionInput(match.selection)} · ${t('player.part', { part: match.selection.part })}`
       : match.command.detail,
     icon: match.command.icon,
     shortcut: match.command.shortcut,
@@ -293,7 +296,7 @@ onBeforeUnmount(() => {
         :aria-expanded="matches.length > 0"
         aria-autocomplete="list"
         :placeholder="t('commands.placeholder')"
-        maxlength="2050"
+        :maxlength="maxDirectURLBytes + 3"
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"

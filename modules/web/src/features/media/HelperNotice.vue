@@ -11,6 +11,7 @@ import {
   helperRelease,
 } from '../../player/bilibili/bridge';
 
+defineProps<{ direct?: boolean }>();
 const emit = defineEmits<{ ready: [] }>();
 type State =
   | 'checking'
@@ -141,7 +142,7 @@ defineExpose({ check });
 </script>
 <template>
   <ToastNotice
-    v-if="state !== 'ready' && toastVisible"
+    v-if="!direct && state !== 'ready' && toastVisible"
     @dismiss="toastVisible = false"
     ><aside class="helper-banner" :aria-label="t('helper.label')">
       <Icon name="screen" /><span>{{ text }}</span>
@@ -163,7 +164,11 @@ defineExpose({ check });
       </template>
     </aside></ToastNotice
   >
-  <Modal v-if="modal" :title="t('helper.setup')" @close="modal = false">
+  <Modal
+    v-if="!direct && modal"
+    :title="t('helper.setup')"
+    @close="modal = false"
+  >
     <div class="setup-symbol"><Icon name="screen" :size="32" /></div>
     <h3>{{ text }}</h3>
     <p>{{ t('helper.instructions') }}</p>

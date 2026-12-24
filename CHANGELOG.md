@@ -8,6 +8,7 @@ with date-only release sections. Module versions use [Semantic Versioning](https
 
 ### Added
 
+- Play direct HTTP and HTTPS video links from **Online** or **Quick actions** without the helper. OVS saves the full link with the room and shares it with all members, including any signature. Direct links stay out of watch history.
 - Add a **Supported sources** dialog to the **Online** picker to show accepted links and identifiers.
 
 ### Changed

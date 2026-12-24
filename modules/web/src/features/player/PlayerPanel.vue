@@ -52,6 +52,7 @@ import { APIError, request, type Snapshot } from '../../transport/api';
 import {
   isPlatformMedia,
   playbackRates,
+  type DirectMedia,
   type MediaDescriptor,
 } from '../../transport/contracts';
 import type { HistoryVideo } from '../../transport/history';
@@ -284,18 +285,20 @@ const ageInfo = shallowRef<AgeAdapter['mediaInfo']>();
 const contextItems = computed<PlayerMenuItem[]>(() => {
   const media = current.value.media;
   return [
-    ...(isPlatformMedia(media)
+    ...(media && media.kind !== 'local'
       ? [
           {
             id: 'original',
             label: t('player.openOriginal'),
             icon: 'arrow',
             href:
-              media.kind === 'age'
-                ? (ageInfo.value?.original ?? ageDetailURL(media.seriesId))
-                : media.episodeId
-                  ? `https://www.bilibili.com/bangumi/play/ep${media.episodeId}`
-                  : `https://www.bilibili.com/video/${media.bvid}?p=${media.part}`,
+              media.kind === 'direct'
+                ? media.url
+                : media.kind === 'age'
+                  ? (ageInfo.value?.original ?? ageDetailURL(media.seriesId))
+                  : media.episodeId
+                    ? `https://www.bilibili.com/bangumi/play/ep${media.episodeId}`
+                    : `https://www.bilibili.com/video/${media.bvid}?p=${media.part}`,
           },
         ]
       : []),
@@ -324,7 +327,7 @@ const contextItems = computed<PlayerMenuItem[]>(() => {
       id: 'shortcuts',
       label: t('player.keyboardHelp'),
       icon: 'screen',
-      separator: isPlatformMedia(media),
+      separator: !!media && media.kind !== 'local',
     },
     {
       id: 'statistics',
@@ -966,6 +969,8 @@ function mediaMatches(
     Math.abs(selected.durationMs - local.durationMs) > 250
   )
     return false;
+  if (selected.kind === 'direct' && local.kind === 'direct')
+    return selected.url === local.url;
   if (selected.kind === 'age' && local.kind === 'age')
     return sameEpisode(selected, local);
   if (selected.kind === 'local' && local.kind === 'local')
@@ -1210,10 +1215,10 @@ async function choose(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement,
     file = input.files?.[0];
   input.value = '';
-  if (file) await loadLocal(file);
+  if (file) await loadNative(file);
 }
-async function loadLocal(
-  file: File,
+async function loadNative(
+  source: File | DirectMedia,
   prepared?: MediaDescriptor,
   publishMedia = false,
 ): Promise<void> {
@@ -1228,12 +1233,24 @@ async function loadLocal(
   adapter = local;
   void sample();
   try {
-    const [digest] = await Promise.all([
-      prepared?.kind === 'local'
-        ? Promise.resolve(prepared.digest)
-        : localFingerprint(file, props.room.roomId, signal),
-      local.load(file, signal),
-    ]);
+    let media: MediaDescriptor;
+    if ('url' in source) {
+      media = await local.loadDirect(source, signal);
+    } else {
+      const [digest] = await Promise.all([
+        prepared?.kind === 'local'
+          ? Promise.resolve(prepared.digest)
+          : localFingerprint(source, props.room.roomId, signal),
+        local.load(source, signal),
+      ]);
+      media = {
+        kind: 'local',
+        fingerprintVersion: 1,
+        digest,
+        sizeBytes: source.size,
+        durationMs: local.getState().durationMs,
+      };
+    }
     if (signal.aborted || generation !== selectionGeneration) return;
     if (publishMedia && !mediaPermitted.value) {
       autoAttempt = '';
@@ -1241,19 +1258,14 @@ async function loadLocal(
       void autoLoad();
       return;
     }
-    descriptor.value = {
-      kind: 'local',
-      fingerprintVersion: 1,
-      digest,
-      sizeBytes: file.size,
-      durationMs: local.getState().durationMs,
-    };
+    descriptor.value = media;
     subscription = local.subscribe(() => {
+      if (media.kind === 'direct' && local.getState().status === 'unsupported')
+        showError(message('media.directFailed'));
       void sample();
     });
     sync.invalidate();
     if (publishMedia && mediaPermitted.value) {
-      const media = descriptor.value;
       publishing = true;
       transport.command({ media });
     }
@@ -1285,14 +1297,16 @@ async function autoLoad(): Promise<void> {
     return;
   const selected = current.value.media;
   if (!selected) return;
-  const key = `${current.value.epoch}:${current.value.mediaGeneration}:${props.helperGeneration ?? 0}`;
+  const helper = isPlatformMedia(selected) ? props.helperGeneration : 0;
+  const key = `${current.value.epoch}:${current.value.mediaGeneration}:${helper ?? 0}`;
   if (autoAttempt === key) return;
   autoAttempt = key;
   if (isPlatformMedia(selected)) await chooseOnline(selected);
+  else if (selected.kind === 'direct') await loadNative(selected);
   else if (handoff) {
     const file = handoff;
     handoff = undefined;
-    await loadLocal(file, selected);
+    await loadNative(file, selected);
   }
 }
 watch(
@@ -1315,8 +1329,11 @@ async function replaceMedia(): Promise<void> {
   if (!selected || !canReplace.value) return;
   replaceOpen.value = false;
   if (selected.media.kind === 'local' && selected.file)
-    await loadLocal(selected.file, selected.media, true);
-  else if (isPlatformMedia(selected.media))
+    await loadNative(selected.file, selected.media, true);
+  else if (selected.media.kind === 'direct') {
+    // The picker already decoded a frame. Keep the old player until the room accepts the change.
+    transport.command({ media: selected.media });
+  } else if (isPlatformMedia(selected.media))
     await chooseOnline(selected.media, true);
 }
 async function selectEpisode(episode: Episode): Promise<void> {
@@ -1375,7 +1392,7 @@ const commands = computed<QuickCommand[]>(() => [
           icon: 'screen',
           shortcut: '/video',
           aliases:
-            'replace change video bilibili age tv link 更换 替换 视频 链接 动漫',
+            'replace change video bilibili age tv direct link url 更换 替换 视频 链接 直链 动漫',
           disabled: !canReplace.value,
           detail: !canReplace.value ? mediaNote.value : t('commands.videoHint'),
           run: (selection?: VideoSelection) => {
@@ -2036,7 +2053,7 @@ onUnmounted(() => {
           <button v-if="errorReload" @click="reload">
             {{ t('common.reload') }}</button
           ><button
-            v-else-if="isPlatformMedia(current.media)"
+            v-else-if="current.media && current.media.kind !== 'local'"
             @click="retryMedia"
           >
             {{ t('player.retryVideo') }}</button
@@ -2066,11 +2083,20 @@ onUnmounted(() => {
         </div>
         <div
           v-else-if="
-            mediaStatus === 'mismatch' && current.media?.kind === 'age'
+            mediaStatus === 'mismatch' &&
+            (current.media?.kind === 'age' || current.media?.kind === 'direct')
           "
           class="player-state"
         >
-          <p>{{ t('age.changed') }}</p>
+          <p>
+            {{
+              t(
+                current.media.kind === 'direct'
+                  ? 'media.directChanged'
+                  : 'age.changed',
+              )
+            }}
+          </p>
           <button class="quiet" @click="retryMedia">
             {{ t('player.retryVideo') }}
           </button>

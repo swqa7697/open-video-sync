@@ -141,7 +141,8 @@ const commands = computed<QuickCommand[]>(() => [
             group: 'watch' as const,
             icon: 'screen',
             shortcut: '/video',
-            aliases: 'bilibili age tv video link 视频 链接 动漫',
+            aliases:
+              'bilibili age tv direct video link url 视频 链接 直链 动漫',
             disabled: busy.value || !!attempt.value,
             detail: t('commands.videoHint'),
             run: (selection?: VideoSelection) => {
@@ -863,7 +864,10 @@ onUnmounted(() => {
       class="toast-region"
       :data-position="notifications.position"
     />
-    <HelperNotice @ready="helperGeneration++" />
+    <HelperNotice
+      :direct="room?.media?.kind === 'direct'"
+      @ready="helperGeneration++"
+    />
     <main id="main" tabindex="-1">
       <ToastNotice v-if="failure" @dismiss="failure = undefined"
         ><div id="app-alert" role="alert" class="notice error">

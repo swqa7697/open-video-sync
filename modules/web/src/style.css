@@ -1013,6 +1013,10 @@ main {
     --media-info-height: max(44px, 2rem);
   }
 }
+.media-info .direct-share {
+  margin: 0;
+  line-height: 1.4;
+}
 .online-label .form-feedback,
 .media-info > .form-feedback {
   flex: 1;
