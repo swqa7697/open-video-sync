@@ -19,6 +19,7 @@
   "dependencies": {
     "@noble/hashes": "^2.4.0",
     "@ovs/helper": "link:../helper",
+    "hls.js": "^1.7.5",
     "pinia": "^4.1.0",
     "vue": "^3.5.44",
     "vue-i18n": "^11.4.17"
