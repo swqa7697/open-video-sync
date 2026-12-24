@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 import FormFeedback from '../../components/FormFeedback.vue';
 import Icon from '../../components/Icon.vue';
+import Modal from '../../components/Modal.vue';
 import {
   errorMessage,
   LocalizedError,
@@ -12,13 +13,23 @@ import {
   type Message,
 } from '../../i18n';
 import { LocalAdapter } from '../../player/adapters/local';
-import { HelperBridge } from '../../player/bilibili/bridge';
 import {
-  decodePreview,
-  parseSelection,
-  selectionInput,
-} from '../../player/bilibili/media';
+  ageError,
+  agePlayURL,
+  initialAgeSource,
+  loadCatalog,
+  previewAge,
+  type AgeCatalog,
+  type AgeSelection,
+} from '../../player/age/catalog';
+import { HelperBridge } from '../../player/bilibili/bridge';
+import { decodePreview } from '../../player/bilibili/media';
 import { localFingerprint } from '../../player/fingerprint';
+import {
+  parseOnline,
+  selectionInput,
+  type OnlineSelection,
+} from '../../player/online';
 import { decodeMedia, type MediaDescriptor } from '../../transport/contracts';
 import type { HistoryVideo } from '../../transport/history';
 import HistoryPanel from '../history/HistoryPanel.vue';
@@ -26,14 +37,15 @@ import HistoryPanel from '../history/HistoryPanel.vue';
 const props = defineProps<{
   disabled?: boolean;
   roomId: string;
-  bilibiliOnly?: boolean;
+  onlineOnly?: boolean;
   historyEnabled?: boolean;
   inlineHistory?: boolean;
   currentMedia?: MediaDescriptor | null | undefined;
 }>();
 const emit = defineEmits<{ history: []; current: [] }>();
 const historyOpen = ref(false);
-const source = ref<'bilibili' | 'local'>('bilibili');
+const sourcesOpen = ref(false);
+const source = ref<'online' | 'local'>('online');
 const url = ref(''),
   part = ref(1),
   parts = ref(1),
@@ -42,6 +54,17 @@ const url = ref(''),
   error = ref<Message | ''>(''),
   working = ref(false);
 const fileName = ref('');
+const catalog = shallowRef<AgeCatalog>();
+const ageKey = ref('');
+const episode = ref(0);
+const ageSource = computed(() =>
+  catalog.value?.sources.find((item) => item.sourceKey === ageKey.value),
+);
+const ageEpisode = computed(() =>
+  ageSource.value?.episodes.find((item) => item.episode === episode.value),
+);
+// A source key from history takes precedence over the series page's current display order.
+let ageSelection: AgeSelection | undefined;
 let file: File | undefined,
   prepared: MediaDescriptor | undefined,
   bridge: HelperBridge | undefined;
@@ -57,8 +80,15 @@ function invalidate(): void {
   error.value = '';
   working.value = false;
 }
+function resetInput(): void {
+  invalidate();
+  parts.value = 1;
+  part.value = 1;
+  catalog.value = undefined;
+  ageSelection = undefined;
+}
 watch(() => props.roomId, invalidate);
-function switchSource(value: 'local' | 'bilibili'): void {
+function switchSource(value: 'local' | 'online'): void {
   if (working.value || props.disabled) return;
   invalidate();
   source.value = value;
@@ -76,21 +106,67 @@ function drop(event: DragEvent): void {
   event.preventDefault();
   choose(event.dataTransfer?.files[0]);
 }
-async function prepare(): Promise<
-  { media: MediaDescriptor; file?: File; title?: string } | undefined
-> {
+async function prepareAge(
+  inspection: HelperBridge,
+  selected: AgeSelection,
+  signal: AbortSignal,
+): Promise<MediaDescriptor | undefined> {
+  const { seriesId } = selected;
+  if (!catalog.value) {
+    const details = await loadCatalog(inspection, seriesId);
+    if (signal.aborted) return;
+    catalog.value = details;
+    const initial = initialAgeSource(details.sources, selected);
+    ageKey.value = initial?.sourceKey ?? '';
+    episode.value = selected.episode ?? initial?.episodes[0]?.episode ?? 0;
+  }
+  const current = ageSource.value;
+  if (!catalog.value.sources.some((item) => item.supported))
+    throw new LocalizedError(message('age.noSource'));
+  if (!current || !ageEpisode.value)
+    throw new LocalizedError(message('age.changed'));
+  const { sourceKey } = current;
+  const number = episode.value;
+  url.value = agePlayURL(seriesId, current.source, number);
+  ageSelection = { kind: 'age', seriesId, sourceKey, episode: number };
+  if (!current.supported) throw new LocalizedError(message('age.unsupported'));
+  const durationMs = await previewAge(inspection, seriesId, sourceKey, number);
+  if (signal.aborted) return;
+  summary.value = catalog.value.title;
+  return { kind: 'age', seriesId, sourceKey, episode: number, durationMs };
+}
+
+function changeAge(): void {
+  invalidate();
+  if (!ageEpisode.value) {
+    error.value = message('age.chooseEpisode');
+    return;
+  }
+  void prepare();
+}
+
+function result(media: MediaDescriptor) {
+  return {
+    media,
+    ...(summary.value ? { title: summary.value } : {}),
+    ...(media.kind === 'local' && file ? { file } : {}),
+    ...(media.kind === 'age' && ageSource.value && ageEpisode.value
+      ? {
+          sourceName: ageSource.value.name,
+          episodeTitle: ageEpisode.value.title,
+        }
+      : {}),
+  };
+}
+async function prepare(stage: 'submit' | 'review' = 'submit') {
   if (working.value) return;
-  if (prepared)
-    return {
-      media: prepared,
-      ...(summary.value ? { title: summary.value } : {}),
-      ...(source.value === 'local' && file ? { file } : {}),
-    };
+  if (prepared) return result(prepared);
   working.value = true;
   error.value = '';
   const signal = controller.signal;
   let local: LocalAdapter | undefined;
   let inspection: HelperBridge | undefined;
+  let age = false;
   try {
     let media: MediaDescriptor;
     if (source.value === 'local') {
@@ -117,10 +193,20 @@ async function prepare(): Promise<
         seconds: Math.round(media.durationMs / 1000),
       });
     } else {
-      const selected = parseSelection(url.value, part.value);
+      const selected = ageSelection ?? parseOnline(url.value, part.value);
+      age = 'seriesId' in selected;
       inspection = new HelperBridge();
       bridge = inspection;
       await inspection.hello(true);
+      if ('seriesId' in selected) {
+        // A series or pasted episode must be reviewed before it changes the room.
+        const candidate = await prepareAge(inspection, selected, signal);
+        if (!candidate || signal.aborted) return;
+        prepared = candidate;
+        // Import has its own confirmation screen. Home and Change video show
+        // the preview in place and require another explicit submission.
+        return stage === 'review' ? result(candidate) : undefined;
+      }
       const info = decodePreview(
         await inspection.call('preview', selected),
         selected,
@@ -141,14 +227,12 @@ async function prepare(): Promise<
     }
     if (signal.aborted) return;
     prepared = media;
-    return {
-      media,
-      ...(summary.value ? { title: summary.value } : {}),
-      ...(source.value === 'local' && file ? { file } : {}),
-    };
+    return result(media);
   } catch (reason) {
     if (!signal.aborted)
-      error.value = errorMessage(reason, 'media.prepareFailed');
+      error.value = age
+        ? ageError(reason)
+        : errorMessage(reason, 'media.prepareFailed');
   } finally {
     local?.dispose();
     inspection?.close(2, false);
@@ -161,15 +245,17 @@ onUnmounted(() => {
   bridge?.close(2, false);
   file = undefined;
 });
-async function selectBilibili(
-  selection?: ReturnType<typeof parseSelection>,
-): Promise<void> {
+async function selectOnline(selection?: OnlineSelection): Promise<void> {
   if (props.disabled || working.value) return;
-  switchSource('bilibili');
+  switchSource('online');
   if (selection) {
+    resetInput();
     url.value = selectionInput(selection);
-    part.value = selection.part;
-    parts.value = 0;
+    if ('seriesId' in selection) ageSelection = selection;
+    else {
+      part.value = selection.part;
+      parts.value = 0;
+    }
   }
   await nextTick();
   document.getElementById('bilibili-url')?.focus();
@@ -186,27 +272,27 @@ function openHistory(): void {
 }
 async function selectHistorical(video: HistoryVideo): Promise<void> {
   historyOpen.value = false;
-  await selectBilibili(video);
+  await selectOnline(video);
   await prepare();
 }
-defineExpose({ prepare, selectBilibili, selectLocal, historyOpen });
+defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
 </script>
 <template>
   <div class="media-picker">
     <div v-if="!historyOpen" class="media-source-row">
       <div
-        v-if="!bilibiliOnly"
+        v-if="!onlineOnly"
         class="source-tabs"
         role="group"
         :aria-label="t('media.source')"
       >
         <button
           type="button"
-          :aria-pressed="source === 'bilibili'"
+          :aria-pressed="source === 'online'"
           :disabled="disabled || working"
-          @click="switchSource('bilibili')"
+          @click="switchSource('online')"
         >
-          <Icon name="screen" />{{ t('media.bilibili') }}
+          <Icon name="screen" />{{ t('media.online') }}
         </button>
         <button
           type="button"
@@ -221,10 +307,12 @@ defineExpose({ prepare, selectBilibili, selectLocal, historyOpen });
         v-if="historyEnabled"
         type="button"
         class="quiet history-trigger"
+        :aria-label="t('history.title')"
+        :title="t('history.title')"
         :disabled="disabled || working"
         @click="openHistory"
       >
-        <Icon name="history" :size="17" />{{ t('history.title') }}
+        <Icon name="history" :size="17" /><span>{{ t('history.title') }}</span>
       </button>
     </div>
     <template v-if="historyOpen">
@@ -236,14 +324,61 @@ defineExpose({ prepare, selectBilibili, selectLocal, historyOpen });
         {{ t('history.back') }}
       </button>
       <HistoryPanel
-        :current="currentMedia?.kind === 'bilibili' ? currentMedia : undefined"
+        :current="
+          currentMedia && currentMedia.kind !== 'local'
+            ? currentMedia
+            : undefined
+        "
         @select="selectHistorical"
         @current="emit('current')"
       />
     </template>
     <template v-else>
-      <template v-if="source === 'bilibili'">
-        <label for="bilibili-url">{{ t('media.url') }}</label>
+      <template v-if="source === 'online'">
+        <div class="online-label">
+          <label for="bilibili-url" :class="{ 'visually-hidden': !!catalog }">{{
+            t('media.url')
+          }}</label>
+          <FormFeedback
+            v-if="catalog"
+            class="media-preview"
+            reserve
+            :text="
+              translate(error) ||
+              (working ? t('common.preparingVideo') : catalog.title)
+            "
+            :tone="error ? 'error' : working || !summary ? 'hint' : 'success'"
+          />
+          <button
+            v-else
+            type="button"
+            class="quiet sources-trigger"
+            :aria-label="t('media.supportedSources')"
+            aria-haspopup="dialog"
+            @click="sourcesOpen = true"
+          >
+            <Icon name="info" :size="16" /><span>{{
+              t('media.supportedSources')
+            }}</span>
+          </button>
+        </div>
+        <Modal
+          v-if="sourcesOpen"
+          class="sources-dialog"
+          :title="t('media.supportedSources')"
+          @close="sourcesOpen = false"
+        >
+          <ul class="source-list">
+            <li>
+              <strong>{{ t('media.bilibili') }}</strong>
+              <span>{{ t('media.videoLinks') }}</span>
+            </li>
+            <li>
+              <strong>{{ t('media.age') }}</strong>
+              <span>{{ t('media.seriesLinks') }}</span>
+            </li>
+          </ul>
+        </Modal>
         <div class="input-action media-input">
           <input
             id="bilibili-url"
@@ -252,12 +387,14 @@ defineExpose({ prepare, selectBilibili, selectLocal, historyOpen });
             maxlength="2048"
             autocomplete="off"
             :placeholder="t('media.urlPlaceholder')"
-            @input="invalidate"
+            autocapitalize="off"
+            :spellcheck="false"
+            @input="resetInput"
           /><button
             type="button"
             class="quiet"
             :disabled="disabled || working || !url.trim()"
-            @click="prepare"
+            @click="prepare()"
           >
             <span class="stable-label">
               <span
@@ -311,8 +448,54 @@ defineExpose({ prepare, selectBilibili, selectLocal, historyOpen });
           @change="fileInput"
         />
       </div>
-      <div v-if="source === 'bilibili'" class="media-info">
-        <div v-if="parts > 1 || part > 1" class="part-row">
+      <div v-if="source === 'online'" class="media-info">
+        <div v-if="catalog" class="age-options">
+          <select
+            id="age-episode"
+            v-model="episode"
+            :disabled="disabled || working || !ageSource"
+            :aria-label="t('age.episode')"
+            @change="changeAge"
+          >
+            <option v-if="!ageEpisode" disabled :value="episode">
+              {{
+                episode
+                  ? t('age.episodeNumber', { episode }) +
+                    ' · ' +
+                    t('age.unavailable')
+                  : t('age.chooseEpisode')
+              }}
+            </option>
+            <option
+              v-for="item in ageSource?.episodes"
+              :key="item.episode"
+              :value="item.episode"
+            >
+              {{ item.title }}
+            </option>
+          </select>
+          <select
+            id="age-source"
+            v-model="ageKey"
+            :disabled="disabled || working"
+            :aria-label="t('media.sourceName')"
+            @change="changeAge"
+          >
+            <option v-if="!ageSource" disabled value="">
+              {{ t('age.chooseSource') }}
+            </option>
+            <option
+              v-for="item in catalog.sources"
+              :key="item.sourceKey"
+              :value="item.sourceKey"
+              :disabled="!item.supported"
+            >
+              {{ item.name
+              }}{{ item.supported ? '' : ' · ' + t('age.unavailable') }}
+            </option>
+          </select>
+        </div>
+        <div v-else-if="parts > 1 || part > 1" class="part-row">
           <label for="bilibili-part">{{ t('media.part') }}</label
           ><input
             id="bilibili-part"
@@ -328,6 +511,7 @@ defineExpose({ prepare, selectBilibili, selectLocal, historyOpen });
           }}</span>
         </div>
         <FormFeedback
+          v-if="!catalog"
           reserve
           class="media-preview"
           :text="

@@ -17,10 +17,11 @@ const (
 )
 
 var (
-	digestPattern  = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	bvidPattern    = regexp.MustCompile(`^BV[1-9A-HJ-NP-Za-km-z]{10}$`)
-	cidPattern     = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
-	episodePattern = regexp.MustCompile(`^[1-9][0-9]{0,14}$`)
+	digestPattern    = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	bvidPattern      = regexp.MustCompile(`^BV[1-9A-HJ-NP-Za-km-z]{10}$`)
+	cidPattern       = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
+	decimalIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,14}$`)
+	ageSourcePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 )
 
 // ProfilePatch replaces the optional name; an empty string clears it.
@@ -36,7 +37,7 @@ type RoomSettings struct {
 }
 
 // MediaDescriptor contains only allowlisted matching metadata. Kind determines
-// which fields are present; DecodeMedia rejects fields from the other variant.
+// which fields are present; DecodeMedia rejects fields from other variants.
 // A label is optional and user-entered, never derived from a local filename.
 type MediaDescriptor struct {
 	Kind               string `json:"kind"`
@@ -49,6 +50,9 @@ type MediaDescriptor struct {
 	CID                string `json:"cid,omitempty"`
 	Part               int64  `json:"part,omitempty"`
 	EpisodeID          string `json:"episodeId,omitempty"`
+	SeriesID           string `json:"seriesId,omitempty"`
+	SourceKey          string `json:"sourceKey,omitempty"`
+	Episode            int64  `json:"episode,omitempty"`
 }
 
 // DecodeProfilePatch validates an exact profile mutation body.
@@ -82,8 +86,8 @@ func DecodeRoomSettings(data []byte) (RoomSettings, error) {
 	return RoomSettings{EveryoneCanControl: controls, EveryoneCanSelectMedia: selectMedia, WaitForAll: wait}, nil
 }
 
-// DecodeMedia validates a local or Bilibili stable descriptor.
-// Bilibili syntax validation establishes neither access nor player support.
+// DecodeMedia validates a stable descriptor. Each browser checks provider access
+// and player support when it resolves an online selection.
 func DecodeMedia(data []byte) (MediaDescriptor, error) {
 	object, err := DecodeObject(data)
 	if err != nil {
@@ -117,7 +121,7 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 		fields := []string{"kind", "bvid", "cid", "part", "durationMs"}
 		if episode, exists := object["episodeId"]; exists {
 			id, ok := episode.(string)
-			if !ok || !episodePattern.MatchString(id) {
+			if !ok || !decimalIDPattern.MatchString(id) {
 				return MediaDescriptor{}, ErrInvalidInput
 			}
 			media.EpisodeID = id
@@ -130,10 +134,24 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 			return MediaDescriptor{}, ErrInvalidInput
 		}
 		media.BVID, media.CID, media.Part = bvid, cid, part
+	case "age":
+		seriesID, sourceKey, episode, valid := ageSelection(object)
+		if !shape(object, "kind", "seriesId", "sourceKey", "episode", "durationMs") || !valid {
+			return MediaDescriptor{}, ErrInvalidInput
+		}
+		media.SeriesID, media.SourceKey, media.Episode = seriesID, sourceKey, episode
 	default:
 		return MediaDescriptor{}, ErrInvalidInput
 	}
 	return media, nil
+}
+
+// The episode is a one-based index within a specific AGE TV source.
+func ageSelection(object map[string]any) (seriesID, sourceKey string, episode int64, valid bool) {
+	seriesID, _ = object["seriesId"].(string)
+	sourceKey, _ = object["sourceKey"].(string)
+	episode, ok := integer(object["episode"], 1, 10000)
+	return seriesID, sourceKey, episode, ok && decimalIDPattern.MatchString(seriesID) && ageSourcePattern.MatchString(sourceKey)
 }
 
 func shape(object map[string]any, fields ...string) bool {

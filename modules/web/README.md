@@ -7,7 +7,10 @@ Keep user names, room titles, video titles, and danmaku as text without translat
 The language store resolves the first browser language, follows `languagechange` in system mode, and saves only an allowlisted preference in `ovs.language`.
 English is the fallback. Blocked storage still allows language changes until reload. Browser journeys cover both supported languages.
 `HomeIntro.vue` randomly selects one of five localized headings on each home visit, using neutral greetings and short feature introductions. The choice stays in component memory through form edits and language changes, without timers or browser storage.
-The package declares a local link to `../helper` and consumes the helper's public bridge parser, video codec allowlist, and generated release metadata through `@ovs/helper` exports.
+The package declares a local link to `../helper` and consumes the helper's public bridge parser, video codec allowlist, AGE TV link parser, and generated release metadata through `@ovs/helper` exports.
+
+The Online picker and Quick actions use `src/player/online.ts` to recognize links and identifiers from supported online video sources. Use generic labels for online videos. Render source details only when the user opens the dialog in the picker.
+The helper owns all platform requests. [`BilibiliAdapter`](src/player/bilibili/adapter.ts) handles Bilibili DASH playback and offers quality and danmaku controls. [`AgeAdapter`](src/player/age/adapter.ts) handles HLS playback for AGE TV.
 
 Run these commands from the repository root:
 

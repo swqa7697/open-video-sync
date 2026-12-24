@@ -89,6 +89,18 @@ test('quick actions search locally, prefill videos, and preserve keyboard focus'
   );
   await expect(page.locator('#bilibili-url')).toBeFocused();
   await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
+  const sources = page.getByRole('button', { name: 'Supported sources' });
+  const picker = page.locator('.media-picker');
+  await sources.hover();
+  await expect(picker).not.toContainText(/Bilibili|AGE TV/);
+  await sources.click();
+  const list = page.getByRole('dialog', { name: 'Supported sources' });
+  await expect(list).toContainText('Bilibili');
+  await expect(list).toContainText('AGE TV');
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(sources).toBeFocused();
+  await expect(picker).not.toContainText(/Bilibili|AGE TV/);
   await expect(page.locator('#bilibili-part')).toHaveValue('2');
   await expect(name).toHaveValue('Keep this draft');
   await runQuickAction(
@@ -118,6 +130,12 @@ test('quick actions search locally, prefill videos, and preserve keyboard focus'
   ).toHaveCSS('outline-style', 'none');
   await runQuickAction(page, '/language zh-CN');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(picker).not.toContainText(/哔哩哔哩|AGE TV/);
+  await page.getByRole('button', { name: '支持的视频源' }).press('Enter');
+  const localized = page.getByRole('dialog', { name: '支持的视频源' });
+  await expect(localized).toContainText('哔哩哔哩');
+  await localized.getByRole('button').click();
+  await expect(localized).toHaveCount(0);
   await runQuickAction(page, '加入');
   await expect(page.locator('#join-code')).toBeFocused();
   await openQuickActions(page, '/theme dark');

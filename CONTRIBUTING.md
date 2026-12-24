@@ -21,7 +21,7 @@ make dev
 Open <http://127.0.0.1:8080>. Local data stays in ignored `data/`.
 For frontend hot reload, run `make dev-web` in another terminal and open <http://127.0.0.1:5173> or <http://localhost:5173>.
 The development proxy forwards API, health, and WebSocket requests to Go. Keep the default backend public origin.
-Install the Bilibili helper from the frontend development page and reload; the helper is scoped to that exact origin.
+Install the online playback helper from the frontend development page and reload; the helper is scoped to that exact origin.
 
 Run `make help` for all commands. `make format` changes files; `make check` runs read-only format, lint, and type checks.
 The root `.prettierrc` defines shared formatting for JavaScript, TypeScript, Vue, Bash, documentation, and configuration.
@@ -88,7 +88,7 @@ The routine suite captures screenshots on failure and retains failure traces.
 Run optional decoded-frame and control-latency trials separately with `make test-e2e-measure`.
 Container checks use `make image image-smoke`; reverse-proxy checks use `make proxy-smoke`.
 See [deployment validation](deploy/README.md#remote-deployment-validation) and [network checks](tests/network/README.md) for specialized checks.
-Routine tests remain offline. Live Bilibili and actual-network checks require separate validation.
+Routine tests remain offline. Validate each online video source and real network conditions separately.
 Retain implementation evidence under ignored `.misc/`. Local results do not establish hosted CI success.
 
 ### Pull request checks
@@ -111,20 +111,21 @@ The build warms the pnpm store, Go modules, Go compiler caches (including race b
 PRs that need the application still build it from the tested merge. Cache misses fall back to normal builds.
 The cache build does not publish an image or produce release validation evidence.
 
-### Bilibili test data
+### Online video test data
 
-Tracked tests, shared contract fixtures, and smoke clients use invented Bilibili metadata.
+Tracked tests, shared contract fixtures, and smoke clients use synthetic metadata for online video sources.
 Use format-valid `BV1TESTaaaaa`-style values and decimal IDs from the synthetic `9000000000001` series.
-These values are test conventions, not identifiers reserved by Bilibili. Never resolve them against the platform.
+These values are test conventions, not identifiers reserved by the video sites. Never resolve them against the platform.
 Keep malformed and numeric-boundary cases where validation needs them.
 Parser and security tests retain canonical platform domains and URL shapes with synthetic resource IDs.
 Use invented titles, including long Chinese text for layout coverage, and generate media bytes locally.
-The Bilibili browser journeys execute the adapter and bundled helper with intercepted platform requests; they do not prove live platform compatibility.
+The online browser journeys execute the adapters and bundled helper with intercepted platform requests. They do not prove live platform compatibility.
+The [AGE TV journey](tests/e2e/age.spec.ts) uses synthetic HLS. Verify live playback separately with the installed helper and each participant’s own access.
 
-There is currently no automated live-Bilibili runner or live CI job.
+There is currently no automated runner or CI job for live Bilibili playback with danmaku.
 If both local development and CI need live coverage, use a separate, explicitly enabled runner with this input contract:
 
-- Read selections from `OVS_LIVE_BILIBILI_CASES_FILE`, pointing to an untracked JSON file such as `.misc/live-bilibili/cases.json`.
+- Set `OVS_LIVE_BILIBILI_CASES_FILE` to the path of an untracked JSON file such as `.misc/live-bilibili/cases.json`.
   Track only the schema and an empty example; supply each case's alias, selection, and expected access outcome outside Git.
 - Use the same runner locally and in a manually dispatched CI workflow.
   Inject case data through a repository secret and write the input file under ignored `.misc/` for the job.

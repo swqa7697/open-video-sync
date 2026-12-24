@@ -6,6 +6,7 @@ import {
   decodeProfilePatch,
   decodeRoomSettings,
 } from './contracts';
+import { decodeHistoryVideo } from './history';
 
 const fixtures: {
   name: string;
@@ -25,6 +26,8 @@ test.each(fixtures)(
           return decodeRoomSettings(input);
         case 'media':
           return decodeMedia(input);
+        case 'history':
+          return decodeHistoryVideo(input);
         default:
           throw new Error('unknown fixture contract');
       }

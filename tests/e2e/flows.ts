@@ -64,7 +64,7 @@ export async function dismissHelper(page: Page): Promise<void> {
     await later.click();
     await expect(
       page.getByRole('dialog', {
-        name: 'Set up Bilibili playback',
+        name: 'Set up online playback',
         exact: true,
       }),
     ).toHaveCount(0);

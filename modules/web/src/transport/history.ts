@@ -1,14 +1,15 @@
 import { object, shape } from './api';
+import {
+  boundedText,
+  decodeOnlineIdentity,
+  type OnlineIdentity,
+} from './contracts';
 
-export interface HistoryVideo {
-  kind: 'bilibili';
-  bvid: string;
-  cid: string;
-  part: number;
-  episodeId?: string;
+export type HistoryVideo = OnlineIdentity & {
   title: string;
   episodeTitle: string;
-}
+};
+export type AgeHistoryVideo = Extract<HistoryVideo, { kind: 'age' }>;
 export interface HistoryEntry {
   entryId: string;
   video: HistoryVideo;
@@ -19,50 +20,12 @@ export interface WatchHistory {
   recordingEnabled: boolean;
 }
 
-function historyText(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    Array.from(value).length > 160 ||
-    new TextEncoder().encode(value).byteLength > 640
-  )
-    throw new Error('Invalid history response.');
-  return value;
-}
 export function decodeHistoryVideo(value: unknown): HistoryVideo {
-  const v = object(value);
-  shape(v, [
-    'kind',
-    'bvid',
-    'cid',
-    'part',
-    'title',
-    'episodeTitle',
-    ...(Object.hasOwn(v, 'episodeId') ? ['episodeId'] : []),
-  ]);
-  if (
-    v.kind !== 'bilibili' ||
-    typeof v.bvid !== 'string' ||
-    !/^BV[1-9A-HJ-NP-Za-km-z]{10}$/.test(v.bvid) ||
-    typeof v.cid !== 'string' ||
-    !/^[1-9][0-9]{0,19}$/.test(v.cid) ||
-    typeof v.part !== 'number' ||
-    !Number.isSafeInteger(v.part) ||
-    v.part < 1 ||
-    v.part > 10000 ||
-    (Object.hasOwn(v, 'episodeId') &&
-      (typeof v.episodeId !== 'string' ||
-        !/^[1-9][0-9]{0,14}$/.test(v.episodeId) ||
-        v.part !== 1))
-  )
-    throw new Error('Invalid history response.');
+  const { title, episodeTitle, ...selection } = object(value);
   return {
-    kind: 'bilibili',
-    bvid: v.bvid,
-    cid: v.cid,
-    part: v.part,
-    ...(typeof v.episodeId === 'string' ? { episodeId: v.episodeId } : {}),
-    title: historyText(v.title),
-    episodeTitle: historyText(v.episodeTitle),
+    ...decodeOnlineIdentity(selection),
+    title: boundedText(title, 160, 640),
+    episodeTitle: boundedText(episodeTitle, 160, 640),
   };
 }
 export function decodeWatchHistory(value: unknown): WatchHistory {
@@ -96,7 +59,9 @@ export function decodeWatchHistory(value: unknown): WatchHistory {
   });
   return { entries, recordingEnabled: v.recordingEnabled };
 }
-export function historyVideoURL(video: HistoryVideo): string {
+export function historyVideoURL(
+  video: Extract<HistoryVideo, { kind: 'bilibili' }>,
+): string {
   return video.episodeId
     ? `https://www.bilibili.com/bangumi/play/ep${video.episodeId}`
     : `https://www.bilibili.com/video/${video.bvid}?p=${video.part}`;

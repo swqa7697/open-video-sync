@@ -1,8 +1,4 @@
-import {
-  parseSelection,
-  type Episode,
-  type Playlist,
-} from '../../player/bilibili/media';
+import { parseOnline, type Episode, type Playlist } from '../../player/online';
 
 export interface EpisodeActions {
   playlist: Playlist | undefined;
@@ -40,7 +36,7 @@ export function searchEpisodes(
   );
 }
 
-export type VideoSelection = ReturnType<typeof parseSelection>;
+export type VideoSelection = ReturnType<typeof parseOnline>;
 export interface QuickCommand {
   id: string;
   label: string;
@@ -68,7 +64,7 @@ export function searchCommands(
     const command = commands.find((item) => item.id === 'video');
     if (!command) return [];
     return input
-      ? [{ command, selection: parseSelection(input, 1) }]
+      ? [{ command, selection: parseOnline(input, 1) }]
       : [{ command }];
   }
   const words = raw.replace(/^\//, '').toLocaleLowerCase().split(/\s+/);

@@ -565,6 +565,14 @@ test('independent identities manage a private room over direct HTTP', async ({
     await expect(page.locator('#bilibili-url')).toBeFocused();
     await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
     await expect(page.locator('#bilibili-part')).toHaveValue('2');
+    const sources = page.getByRole('button', { name: 'Supported sources' });
+    await sources.press('Enter');
+    await expect(
+      page.getByRole('dialog', { name: 'Supported sources' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sources).toBeFocused();
+    await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
     await page.keyboard.press('Escape');
     const unchangedMedia = await (
       await page.request.get(`/api/v1${new URL(roomURL).pathname}`)
@@ -601,7 +609,7 @@ test('independent identities manage a private room over direct HTTP', async ({
     expect(await invitationLink(page)).toBe(inviteURL);
     interrupted = false;
     await other
-      .getByRole('dialog', { name: 'Set up Bilibili playback', exact: true })
+      .getByRole('dialog', { name: 'Set up online playback', exact: true })
       .getByRole('button', { name: 'Reload page', exact: true })
       .click();
     await dismissHelper(other);
@@ -1196,9 +1204,7 @@ test('responsive room layouts preserve controls and contrast at enlarged text si
             );
           })
           .toBeLessThanOrEqual(1);
-        await page
-          .getByRole('button', { name: 'Bilibili', exact: true })
-          .click();
+        await page.getByRole('button', { name: 'Online', exact: true }).click();
       }
       await expect(page.locator('.repo-star-count')).toBeVisible();
       expect(
