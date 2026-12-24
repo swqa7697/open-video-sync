@@ -30,7 +30,7 @@ export default defineConfig<BrowserOptions>({
       ? [
           {
             name: 'chromium-firefox',
-            testMatch: 'playback.spec.ts',
+            testMatch: ['playback.spec.ts', 'direct.spec.ts'],
             use: {
               ...devices['Desktop Chrome'],
               guestBrowserName: 'firefox' as const,
