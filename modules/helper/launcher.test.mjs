@@ -218,3 +218,32 @@ test('Bilibili never exposes the privileged playback bridge and frames stay inac
   assert.equal(framed.roots.length, 0);
   assert.equal(framed.network, 0);
 });
+
+test('AGE TV imports only the current series or play selection without enabling the bridge', () => {
+  const f = fixture();
+  f.navigate('https://www.agedm.io/detail/123?token=SYNTHETIC');
+  f.install('https://watch.example');
+  const link = f.links[0];
+  assert.equal(
+    link.href,
+    'https://watch.example/import#v=1&kind=age&seriesId=123',
+  );
+  f.navigate('https://www.agedm.io/play/123/6/12?token=SYNTHETIC#tracking');
+  link.dispatchEvent(new Event('click'));
+  assert.equal(
+    link.href,
+    'https://watch.example/import#v=1&kind=age&seriesId=123&source=6&episode=12',
+  );
+  for (const next of [
+    'https://www.agedm.io/play/123/6/0',
+    'https://www.agedm.io.evil.invalid/play/123/6/1',
+  ]) {
+    f.navigate(next);
+    const event = new Event('click', { cancelable: true });
+    link.dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(link.href, undefined);
+  }
+  assert.equal(f.listeners.includes('message'), false);
+  assert.equal(f.network, 0);
+});

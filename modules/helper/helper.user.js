@@ -2,10 +2,11 @@
 // @name OVS Bilibili {{ORIGIN}}
 // @namespace ovs-bilibili-{{ORIGIN}}
 // @version {{HELPER_VERSION}}
-// @description Browser-local Bilibili playback and video import for one OVS instance
+// @description Browser-local Bilibili and AGE TV playback and video import for one OVS instance
 // @match {{MATCH}}
 // @match https://www.bilibili.com/video/*
 // @match https://www.bilibili.com/bangumi/play/*
+// OVS_AGE_MATCH
 // @noframes
 // @run-at document-start
 // @sandbox JavaScript
@@ -15,6 +16,7 @@
 // @connect bilivideo.com
 // @connect upos-hz-mirrorakam.akamaized.net
 // @connect hdslb.com
+// OVS_AGE_CONNECT
 // @updateURL none
 // @downloadURL none
 // ==/UserScript==
@@ -24,18 +26,31 @@
   const ORIGIN = '{{ORIGIN}}';
   const pageWindow = unsafeWindow;
   if (pageWindow.top !== pageWindow.self) return;
-  if (location.origin === 'https://www.bilibili.com') {
-    /* OVS_BILIBILI_LAUNCHER */
-    mountBilibiliLauncher(ORIGIN);
+  /* OVS_AGE_SITES */
+  if (
+    location.origin === 'https://www.bilibili.com' ||
+    location.origin === ageSites.site
+  ) {
+    /* OVS_LAUNCHER */
+    mountLauncher(ORIGIN, ageSites.site, parseAgeURL);
     return;
   }
   if (location.origin !== ORIGIN) return;
   /* OVS_BRIDGE_JSON */
   /* OVS_MEDIA_CODECS */
   /* OVS_MEDIA_DELIVERY */
+  /* OVS_AGE_TV */
   const MAX = 256 * 1024,
     DEADLINE = 12000,
     RESOLUTION_DEADLINE = 24000;
+  const ageTV = createAgeTV(
+    agePlayback,
+    request,
+    displayText,
+    MAX,
+    RESOLUTION_DEADLINE,
+    DEADLINE,
+  );
   const handles = new Map(),
     pending = new Set(),
     activeOrigins = new Map(),
@@ -123,10 +138,13 @@
       deadline = Infinity,
       timeout = DEADLINE,
       thumbnail = false,
+      age,
       network,
     } = {},
   ) {
-    safeURL(url, media, thumbnail);
+    const check = (value) =>
+      age ? ageTV.checkURL(value, age) : safeURL(value, media, thumbnail);
+    check(url);
     if (cancellations?.cancelled) throw Error('cancelled');
     const requestTimeout = Math.min(
       DEADLINE,
@@ -206,7 +224,7 @@
           redirect: 'error',
           responseType: binary ? 'arraybuffer' : 'text',
           headers: {
-            Referer: 'https://www.bilibili.com/',
+            Referer: age ? ageTV.referrer(age) : 'https://www.bilibili.com/',
             ...(range ? { Range: `bytes=${range[0]}-${range[1]}` } : {}),
           },
           timeout: requestTimeout,
@@ -231,7 +249,8 @@
           onload: (r) => {
             if (settled) return;
             try {
-              safeURL(r.finalUrl || url, media, thumbnail);
+              const finalURL = check(r.finalUrl || url);
+              if (age && finalURL !== url) throw Error('redirect-denied');
               if (
                 r.finalUrl &&
                 new URL(r.finalUrl).origin !== new URL(url).origin
@@ -794,6 +813,10 @@
   }
   async function dispatch(q) {
     const allowed = {
+      ageCatalog: ['seriesId'],
+      agePreview: ['seriesId', 'sourceKey', 'episode'],
+      ageOpen: ['seriesId', 'sourceKey', 'episode', 'generation'],
+      ageBytes: ['handle', 'generation', 'segment', 'offset', 'seek'],
       hello: ['version'],
       probe: ['version'],
       preview: [
@@ -824,6 +847,7 @@
         ...['end', 'rate', 'seek'].filter((key) => Object.hasOwn(q, key)),
       );
     if (
+      typeof q.op !== 'string' ||
       !Object.hasOwn(allowed, q.op) ||
       Object.keys(q).length !== allowed[q.op].length + 4 ||
       Object.keys(q).some(
@@ -848,6 +872,12 @@
     }
     // Inspect a candidate without taking ownership, cancelling playback, or creating a handle.
     if (q.op === 'preview') return describe(await resolve(q));
+    if (q.op === 'ageCatalog') return ageTV.catalog(q.seriesId);
+    if (q.op === 'agePreview' || q.op === 'ageOpen') ageTV.checkSelection(q);
+    if (q.op === 'agePreview') {
+      const { durationMs } = await ageTV.resolve(q);
+      return { durationMs };
+    }
     if (q.client !== client) throw Error('stale-generation');
     if (q.op === 'metrics') return metrics;
     if (q.op === 'session') {
@@ -859,7 +889,7 @@
         throw e;
       }
     }
-    if (q.op === 'dispose' || q.op === 'open') {
+    if (q.op === 'dispose' || q.op === 'open' || q.op === 'ageOpen') {
       if (!Number.isSafeInteger(q.generation) || q.generation <= generation)
         throw Error('stale-generation');
       generation = q.generation;
@@ -872,11 +902,24 @@
       )
         throw Error('invalid-request');
       const mine = generation,
-        media = await resolve(q, q.quality);
-      if (mine !== generation) throw Error('stale-generation');
+        media =
+          q.op === 'ageOpen'
+            ? await ageTV.resolve(q)
+            : await resolve(q, q.quality);
+      if (mine !== generation || client !== q.client)
+        throw Error('stale-generation');
       const handle = `h${++serial}-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`;
       handles.set(handle, media);
       const network = { bytes: 0 };
+      if (q.op === 'ageOpen') {
+        const reader = ageTV.reader(media, network);
+        streams.set(media, { network, seek: 0, readers: [reader] });
+        return {
+          handle,
+          durationMs: media.durationMs,
+          manifest: media.manifest,
+        };
+      }
       streams.set(media, {
         network,
         seek: 0,
@@ -898,6 +941,12 @@
     if (q.generation !== generation) throw Error('stale-generation');
     const media = handles.get(q.handle);
     if (!media) throw Error('unknown-handle');
+    if (
+      media.manifest
+        ? !['statistics', 'seek', 'ageBytes'].includes(q.op)
+        : q.op === 'ageBytes'
+    )
+      throw Error('invalid-request');
     if (q.op === 'statistics')
       return {
         downloadedBytes: streams.get(media).network.bytes,
@@ -960,6 +1009,16 @@
     if (q.op === 'seek') {
       advanceSeek(q.seek);
       return { cancelled: true };
+    }
+    if (q.op === 'ageBytes') {
+      const reader = stream.readers[0];
+      reader.checkRange(q.segment, q.offset);
+      if (q.seek > stream.seek && q.offset) throw Error('invalid-range');
+      advanceSeek(q.seek);
+      const result = await reader.read(q.segment, q.offset);
+      if (handles.get(q.handle) !== media || stream.seek !== q.seek)
+        throw Error('cancelled');
+      return result;
     }
     if (q.op === 'bytes') {
       if (
@@ -1128,7 +1187,9 @@
       if ((q.op === 'thumbnails' || q.op === 'thumbnail') && calls >= 24)
         throw Error('rate-limited');
       if (
-        (q.op === 'bytes' ? ++byteCalls > 128 : ++calls > 32) &&
+        (q.op === 'bytes' || q.op === 'ageBytes'
+          ? ++byteCalls > 128
+          : ++calls > 32) &&
         !(
           (q.op === 'dispose' || q.op === 'seek') &&
           q.client === client &&

@@ -111,6 +111,7 @@ async function probe(script: string, origin: string): Promise<unknown[]> {
     window: page,
     unsafeWindow: page,
     location: { origin },
+    URL,
     TextEncoder,
     performance,
   });

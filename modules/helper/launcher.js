@@ -1,21 +1,34 @@
 // Registration is public UI only. Each entry retains its fixed installation origin.
-export function mountBilibiliLauncher(origin) {
+export function mountLauncher(origin, ageSite, parseAgeURL) {
+  const age = location.origin === ageSite;
   const chinese = /^zh(?:-|$)/i.test(navigator.language);
   const text = chinese
     ? {
         action: '在 OVS 中观看',
         sites: '选择 OVS 站点',
-        invalid: '请先打开有效的 B 站视频页。',
+        invalid: age
+          ? '请先打开有效的 AGE TV 视频页。'
+          : '请先打开有效的 B 站视频页。',
       }
     : {
         action: 'Watch in OVS',
         sites: 'Choose an OVS site',
-        invalid: 'Open a supported Bilibili video first.',
+        invalid: age
+          ? 'Open a supported AGE TV video first.'
+          : 'Open a supported Bilibili video first.',
       };
   function destination() {
     const url = new URL(location.href);
-    if (url.origin !== 'https://www.bilibili.com') return;
     const params = new URLSearchParams({ v: '1' });
+    if (age) {
+      if (url.origin !== ageSite || url.username || url.password) return;
+      const selection = parseAgeURL(url.href);
+      if (!selection) return;
+      for (const [key, value] of Object.entries(selection))
+        params.set(key, value);
+      return `${origin}/import#${params}`;
+    }
+    if (url.origin !== 'https://www.bilibili.com') return;
     const video = /^\/video\/(BV[1-9A-HJ-NP-Za-km-z]{10})\/?$/.exec(
       url.pathname,
     );
@@ -41,7 +54,7 @@ export function mountBilibiliLauncher(origin) {
   }
   function mount() {
     if (!document.body) return;
-    const id = 'ovs-bilibili-launcher-v1';
+    const id = age ? 'ovs-age-launcher-v1' : 'ovs-bilibili-launcher-v1';
     let root = document.getElementById(id);
     if (!root) {
       root = document.createElement('details');
@@ -141,10 +154,11 @@ export function mountBilibiliLauncher(origin) {
         positionMenu();
       });
       function place() {
-        const candidate =
-          document.querySelector?.('.video-toolbar-left-main') ||
-          document.querySelector?.('.video-toolbar-left') ||
-          document.querySelector?.('.toolbar .toolbar-left');
+        const candidate = age
+          ? undefined
+          : document.querySelector?.('.video-toolbar-left-main') ||
+            document.querySelector?.('.video-toolbar-left') ||
+            document.querySelector?.('.toolbar .toolbar-left');
         // Editing Vue's SSR subtree before hydration triggers a full rebuild,
         // which disrupts Bilibili's separately mounted navigation header.
         const toolbar = candidate?.closest('[data-server-rendered]')
@@ -174,7 +188,7 @@ export function mountBilibiliLauncher(origin) {
       }
       let frame;
       const observer =
-        typeof MutationObserver === 'function'
+        !age && typeof MutationObserver === 'function'
           ? new MutationObserver(() => {
               if (
                 (root.isConnected && root.dataset.ovsPlacement === 'toolbar') ||

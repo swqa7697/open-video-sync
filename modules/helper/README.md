@@ -1,6 +1,6 @@
 # Helper module
 
-The private `@ovs/helper` pnpm package owns the instance-scoped Bilibili Tampermonkey script, bounded media delivery, bridge JSON parser, and shared video codec allowlist.
+The private `@ovs/helper` pnpm package owns the instance-scoped Bilibili and AGE TV Tampermonkey script, bounded media delivery, bridge JSON parser, and shared video codec allowlist.
 
 Run these commands from the repository root:
 
@@ -11,8 +11,35 @@ pnpm --dir modules/helper run test
 
 The build reads `versions.helper` from root `versions.toml`. It writes `dist/helper.user.js` and `dist/release.json`.
 The script includes the launcher, bridge parser, codec allowlist, release version, and a SHA-256 build fingerprint. The frontend checks the fingerprint during handshake, including when development changes keep the same release version. Origin and match placeholders remain for the server to scope at delivery.
-The package exports `@ovs/helper/bridge-json`, `@ovs/helper/media-codecs`, and `@ovs/helper/release` for the frontend.
+The package exports `@ovs/helper/bridge-json`, `@ovs/helper/media-codecs`, `@ovs/helper/age-sites`, and `@ovs/helper/release` for the frontend.
 Generated metadata is not a second version source. The bridge protocol version remains separate from the release version.
+
+## AGE TV
+
+Install the current helper from the OVS instance and reload the page.
+The helper keeps the existing **OVS Bilibili** script identity so one installation handles both providers.
+Top-level AGE TV detail and play pages offer **Watch in OVS** in a floating menu.
+The launcher imports only the series ID and, on play pages, the source number and episode.
+Neither provider page receives the privileged bridge.
+
+`age-sites.js` separates pasted link aliases from the reviewed site, player and CDN origins.
+The build generates AGE TV `@match` and `@connect` declarations from those origins.
+Changing a pasted link alias grants no network access. Review changes to each origin and its path restrictions independently.
+Rebuild and reinstall the instance helper after a change.
+
+The browser resolves the current catalog for each preview and open. It maps the stable source key back to the current numbered play link.
+Only the `lzm3u8` source with a clear, complete MPEG-TS HLS playlist on a reviewed CDN is supported.
+Unsupported sources stay visible in the catalog. The helper never switches to another source or fetches encryption keys.
+It reads the player address from the selected play page as text. It never runs provider code.
+
+The read-only `ageCatalog` and `agePreview` calls leave active playback in place.
+`ageOpen` returns a handle, duration, and a rebuilt playlist with numbered segment names.
+Original addresses, cookies and query strings remain inside the helper.
+`ageBytes` uses the active handle and seek generation. It transfers at most 256 KiB per call and retains at most two segments of up to 16 MiB each.
+The helper checks TS packet boundaries and rejects redirects. It refreshes expired addresses once within the same read deadline, requiring unchanged timing and segment paths.
+Seeking or replacing media cancels obsolete work.
+
+## Bilibili
 
 On top-level `https://www.bilibili.com/video/` and `/bangumi/play/` pages, the helper adds a small **OVS** action to the video's action bar. Use Bilibili's neutral text, surface, and hover colors; show the site menu only after activation. A compact neutral floating fallback remains available until an action bar appears. Follow delayed rendering and action-bar replacement during in-page navigation, dismiss the menu on outside input or Escape, and keep it within the viewport. Helpers from different OVS instances share one menu and register distinct full origins. Selecting a site opens its `/import` page with only the current BV and part, episode ID, or season ID in the fragment. The launcher reads the current URL at activation, so Bilibili navigation within the page uses the selected video. The Bilibili branch never registers the privileged playback bridge or makes provider requests. Install the updated helper from each OVS instance to add its menu entry.
 

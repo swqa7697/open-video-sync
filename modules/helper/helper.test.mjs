@@ -69,7 +69,12 @@ function fixture(options = {}) {
       status = 200,
       finalUrl = url.href,
       contentRange = '';
-    if (url.pathname === '/pgc/view/web/season')
+    if (options.age && !url.hostname.endsWith('.bilibili.com')) {
+      const result = options.age(url);
+      value = result.body;
+      status = result.status ?? 200;
+      finalUrl = result.finalUrl ?? url.href;
+    } else if (url.pathname === '/pgc/view/web/season')
       value = JSON.stringify({
         code: options.seasonCode || 0,
         result: options.season,
@@ -1755,4 +1760,232 @@ test('bridge JSON rejects duplicate keys, nesting, invalid scalars, and oversize
     },
   );
   assert.equal(f.requests.length, before);
+});
+
+const ageSelection = { seriesId: '123', sourceKey: 'lzm3u8', episode: 2 };
+const agePlaylist = [
+  '#EXTM3U',
+  '#EXT-X-VERSION:3',
+  '#EXT-X-TARGETDURATION:5',
+  '#EXT-X-MEDIA-SEQUENCE:0',
+  '#EXTINF:4.16,',
+  '0.ts',
+  '#EXT-X-DISCONTINUITY',
+  '#EXTINF:3.1,',
+  '1.ts',
+  '#EXT-X-ENDLIST',
+].join('\n');
+function ageProvider(options = {}) {
+  return (url) => {
+    const site = 'https://www.agedm.io';
+    const ordinal = options.ordinal ?? 6;
+    const path = '/play/123/' + ordinal + '/2';
+    if (url.pathname === '/detail/123')
+      return {
+        body:
+          '<title>Show &amp; Series - AGE动漫</title>' +
+          '<button data-bs-target="#playlist-source-xigua"><span>VIP</span> 西瓜</button>' +
+          '<button data-bs-target="#playlist-source-lzm3u8">计算云</button>' +
+          '<div id="playlist-source-xigua"><a href="/play/123/1/1">E1</a></div>' +
+          '<div id="playlist-source-lzm3u8"><a href="' +
+          path +
+          '">E2</a></div>',
+      };
+    if (url.pathname === path)
+      return {
+        body:
+          '<link rel="canonical" href="' +
+          site +
+          path +
+          '" />' +
+          '<button class="nav-link active" data-bs-target="#playlist-source-' +
+          (options.active ?? 'lzm3u8') +
+          '">计算云</button>' +
+          '<iframe id="iframeForVideo" src="https://m3u8.wuzhoupai.com:8443/?url=' +
+          CANARY +
+          '"></iframe>',
+      };
+    if (url.hostname === 'm3u8.wuzhoupai.com')
+      return {
+        body:
+          "var Vurl = 'https://v.lzcdn31.com/20000101/demo/index.m3u8?auth=" +
+          CANARY +
+          "';",
+      };
+    if (url.pathname === '/20000101/demo/index.m3u8')
+      return {
+        body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n2000k/hls/index.m3u8',
+        finalUrl: options.redirect,
+      };
+    if (url.pathname.endsWith('/hls/index.m3u8'))
+      return {
+        body:
+          options.manifest ??
+          agePlaylist
+            .replace('4.16,', '4.160000,' + CANARY)
+            .replace('0.ts', 'one.ts?token=' + CANARY)
+            .replace('1.ts', 'two.ts'),
+      };
+    if (url.pathname.endsWith('.ts')) {
+      if (options.expired) {
+        options.expired = false;
+        return { status: 403, body: new Uint8Array() };
+      }
+      if (options.invalidSegment)
+        return { body: new TextEncoder().encode(CANARY) };
+      const body = new Uint8Array(1395 * 188).fill(77);
+      for (let i = 0; i < body.length; i += 188) body[i] = 0x47;
+      return { body };
+    }
+    throw Error('Unexpected provider destination');
+  };
+}
+
+test('AGE catalog and preview preserve playback, resolve the stable source and deliver only bounded opaque segments', async () => {
+  const options = { expired: true };
+  const f = fixture({ age: ageProvider(options) });
+  const other = 'b'.repeat(32);
+  const bili = await f.open();
+  const catalog = await f.call('ageCatalog', {
+    client: other,
+    seriesId: '123',
+  });
+  assert.deepEqual(catalog.value, {
+    title: 'Show & Series',
+    sources: [
+      {
+        source: 1,
+        sourceKey: 'xigua',
+        name: 'VIP 西瓜',
+        supported: false,
+        episodes: [{ episode: 1, title: 'E1' }],
+      },
+      {
+        source: 6,
+        sourceKey: 'lzm3u8',
+        name: '计算云',
+        supported: true,
+        episodes: [{ episode: 2, title: 'E2' }],
+      },
+    ],
+  });
+  assert.deepEqual(
+    (await f.call('agePreview', { ...ageSelection, client: other })).value,
+    { durationMs: 7260 },
+  );
+  assert.equal(
+    (await f.call('statistics', { handle: bili.value.handle, generation: 1 }))
+      .ok,
+    true,
+  );
+  options.ordinal = 3;
+  const opened = await f.call('ageOpen', { ...ageSelection, generation: 2 });
+  assert.equal(opened.value.manifest, agePlaylist);
+  assert.ok(f.requests.some((r) => r.url.endsWith('/play/123/3/2')));
+  assert.ok(f.requests.every((r) => !r.url.includes('.ts')));
+  const owner = { generation: 2, handle: opened.value.handle };
+  assert.equal(
+    (await f.call('danmaku', { ...owner, segment: 1 })).error,
+    'invalid-request',
+  );
+  const args = { ...owner, segment: 0, offset: 0, seek: 0 };
+  assert.equal(
+    (await f.call('ageOpen', { ...ageSelection, episode: 0, generation: 3 }))
+      .error,
+    'invalid-request',
+  );
+  assert.equal(
+    (await f.call('ageBytes', { ...args, offset: 1, seek: 1 })).error,
+    'invalid-range',
+  );
+  const first = await f.call('ageBytes', args);
+  assert.equal(first.value.total, 1395 * 188);
+  assert.equal(atob(first.value.data).length, 256 * 1024);
+  const last = await f.call('ageBytes', { ...args, offset: 256 * 1024 });
+  assert.equal(atob(last.value.data), 'M'.repeat(1395 * 188 - 256 * 1024));
+  assert.equal(f.requests.filter((r) => r.url.includes('one.ts')).length, 2);
+  assert.equal(
+    (await f.call('statistics', owner)).value.downloadedBytes,
+    1395 * 188,
+  );
+  options.invalidSegment = true;
+  assert.equal(
+    (await f.call('ageBytes', { ...args, segment: 1 })).error,
+    'unsupported-stream',
+  );
+  assert.ok(!JSON.stringify(f.replies).includes(CANARY));
+  assert.ok(!JSON.stringify(f.replies).includes('https://'));
+});
+
+test('AGE rejects unsupported, encrypted, redirected or mismatched streams before downloading a segment', async () => {
+  const f = fixture({ age: ageProvider() });
+  for (const extra of [
+    { seriesId: '../evil' },
+    { episode: 0 },
+    { url: 'https://evil.invalid' },
+    { sourceKey: 'xigua' },
+  ]) {
+    assert.equal(
+      (await f.call('agePreview', { ...ageSelection, ...extra })).ok,
+      false,
+    );
+  }
+  assert.equal(f.requests.length, 0);
+  for (const [options, error] of [
+    [{ active: 'xigua' }, 'media-changed'],
+    [
+      { redirect: 'https://v.lzcdn31.com/20000101/other/index.m3u8' },
+      'redirect-denied',
+    ],
+    [
+      {
+        manifest: agePlaylist.replace(
+          '0.ts',
+          'https://v.lzcdn31.com.evil.invalid/a/b/one.ts',
+        ),
+      },
+      'destination-denied',
+    ],
+    [
+      { manifest: agePlaylist.replace('#EXT-X-ENDLIST', '') },
+      'unsupported-stream',
+    ],
+    [
+      {
+        manifest: agePlaylist.replace(
+          '#EXTINF:4.16,',
+          '#EXT-X-KEY:METHOD=AES-128,URI="https://evil.invalid/key"\n#EXTINF:4.16,',
+        ),
+      },
+      'unsupported-stream',
+    ],
+  ]) {
+    const failed = fixture({ age: ageProvider(options) });
+    assert.equal((await failed.call('agePreview', ageSelection)).error, error);
+    assert.ok(
+      failed.requests.every(
+        (r) => !r.url.includes('evil.invalid') && !r.url.includes('.ts'),
+      ),
+    );
+  }
+});
+
+test('AGE seeks cancel outstanding segment requests and disposal invalidates the old handle', async () => {
+  const f = fixture({
+    age: ageProvider(),
+    delay: (path) => (path.endsWith('.ts') ? 40 : 0),
+  });
+  const opened = await f.call('ageOpen', { ...ageSelection, generation: 1 });
+  const owner = { handle: opened.value.handle, generation: 1 };
+  const args = { ...owner, segment: 0, offset: 0, seek: 0 };
+  const read = f.call('ageBytes', args);
+  await f.call('seek', { ...owner, seek: 1 });
+  assert.equal((await read).error, 'cancelled');
+  assert.equal(f.aborted, 1);
+  assert.equal((await f.call('ageBytes', args)).error, 'cancelled');
+  await f.call('dispose', { generation: 2 });
+  assert.equal(
+    (await f.call('ageBytes', { ...args, seek: 1 })).error,
+    'stale-generation',
+  );
 });
