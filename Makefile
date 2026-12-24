@@ -202,7 +202,7 @@ deploy-smoke: ## Exercise deployment through isolated SSH and Docker (requires p
 	@$(INFO) "Running the isolated deployment smoke test..."
 	OVS_DEPLOY_SMOKE=1 go -C $(SCRIPTS) test -count=1 -timeout=10m ./deploy -run TestDeploymentSmoke -v
 
-ci-plan: ## Select affected checks, full validation, or release validation for a PR
+ci-plan: ## Select PR checks or plan a release cache build
 	go -C $(SCRIPTS) run ./ci plan
 
 ci-finish: ## Record completed CI checks and verify release source/base freshness

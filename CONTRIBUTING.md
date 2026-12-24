@@ -102,6 +102,14 @@ The build job shares one production binary and its generated assets with the che
 Use `CI result` as the required check. It verifies that every selected job passed.
 Only a successful full run can publish reusable validation evidence. PRs into `main` require full validation unless the release metadata check verifies a matching full run.
 
+### Shared build caches
+
+Pushing a new `vYYYY-MM-DD` release tag starts a cache build on `main`. The tag must point to the commit selected on `main`.
+GitHub isolates caches saved by tag and PR runs. Running the build on the default branch lets PRs into both `dev` and `main` restore the shared caches.
+The build warms the pnpm store, Go modules, Go compiler caches (including race builds), and Docker layers. It runs static checks and compiles the Go tests without executing them.
+PRs that need the application still build it from the tested merge. Cache misses fall back to normal builds.
+The cache build does not publish an image or produce release validation evidence.
+
 ### Bilibili test data
 
 Tracked tests, shared contract fixtures, and smoke clients use invented Bilibili metadata.

@@ -5,6 +5,12 @@ on:
     branches:
       - main
       - dev
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag on main to warm shared caches
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -34,6 +40,7 @@ jobs:
         id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: make ci-plan
       - run: git diff --exit-code HEAD
 
@@ -57,6 +64,7 @@ jobs:
         with: &modules
           path: ~/go/pkg/mod
           key: go-modules-${{ hashFiles('modules/sync/go.sum', 'scripts/go.sum') }}
+          restore-keys: go-modules-
       # Race, production and normal builds produce different compiler objects.
       - uses: actions/cache@v5
         with: &compiler
@@ -101,7 +109,7 @@ jobs:
         target: ${{ fromJSON(needs.plan.outputs.checks).targets }}
     name: ${{ matrix.target }}
     env:
-      GO_CACHE_TARGET: ${{ matrix.target }}
+      GO_CACHE_TARGET: ${{ matrix.target == 'format-check' && 'check' || matrix.target }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -142,7 +150,13 @@ jobs:
       - name: Run selected check with the shared assets
         env:
           TARGET: ${{ matrix.target }}
-        run: make --old-file=web-build --old-file=helper-build "$TARGET"
+        run: |
+          set -euo pipefail
+          # Populate the normal and race compiler caches without running tests.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$TARGET" == test-* ]]; then
+            export GOFLAGS='-c -o=/dev/null'
+          fi
+          make --old-file=web-build --old-file=helper-build "$TARGET"
       - run: git diff --exit-code HEAD
 
   browser:
@@ -206,13 +220,16 @@ jobs:
           context: .
           file: deploy/Dockerfile
           pull: true
-          load: true
+          load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.metadata.outputs.image }}
           build-args: |
             OVS_BUILD_INFO=${{ steps.metadata.outputs.info }}
           cache-from: type=gha,scope=ovs
-          cache-to: type=gha,scope=ovs,mode=max,ignore-error=true
+          cache-to: type=gha,scope=ovs,mode=max,ignore-error=${{ github.event_name == 'pull_request' }}
+      - run: go -C scripts build ./image-smoke ./proxy-smoke
+        if: github.event_name == 'workflow_dispatch'
       - run: make image-smoke proxy-smoke
+        if: github.event_name == 'pull_request'
         env:
           IMAGE: ${{ steps.metadata.outputs.image }}
       - run: git diff --exit-code HEAD
@@ -220,7 +237,7 @@ jobs:
   result:
     name: CI result
     needs: [plan, build, checks, browser, image]
-    if: always()
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

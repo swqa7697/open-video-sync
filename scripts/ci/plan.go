@@ -9,6 +9,28 @@ import (
 	"github.com/swqa7697/open-video-sync/scripts/internal/releaseinfo"
 )
 
+// A tag triggers the dispatch, but the checkout and cache scope must be main.
+// Only emit job selections here. Cache builds cannot produce PR evidence.
+func (a *app) planCache(ctx context.Context) error {
+	tag := a.env("RELEASE_TAG")
+	date, ok := strings.CutPrefix(tag, "v")
+	if a.env("GITHUB_REF") != "refs/heads/main" || !ok || !releaseinfo.ValidDate(date) {
+		return errors.New("cache builds require a vYYYY-MM-DD release tag on main")
+	}
+	raw, err := a.git(ctx, "rev-parse", "HEAD", "refs/tags/"+tag+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("resolve release tag %s: %w", tag, err)
+	}
+	refs := strings.Fields(raw)
+	if len(refs) != 2 || refs[0] != a.env("GITHUB_SHA") || refs[1] != refs[0] {
+		return errors.New("release tag must point to the dispatched main commit")
+	}
+	return a.outputChecks("cache", tag, checks{
+		Targets: []string{"check", "test-sync", "test-sync-race", "test-scripts", "test-scripts-race"},
+		Build:   true, Image: true,
+	})
+}
+
 func (a *app) choose(ctx context.Context, current record, event pullEvent) (plan, error) {
 	p := plan{Record: current, Checks: fullChecks(), Reason: "ordinary pull request"}
 	if event.Pull.Base.Ref == "dev" {

@@ -258,10 +258,47 @@ func (f *fixture) readPlan(t *testing.T) plan {
 func (f *fixture) requirePlanRejected(t *testing.T) {
 	t.Helper()
 	if err := f.run(context.Background(), []string{"plan"}); err == nil {
-		t.Fatal("invalid release PR must fail before choosing a mode")
+		t.Fatal("invalid CI request must fail before choosing a mode")
 	}
 	if _, err := os.Stat(f.envMap["GITHUB_OUTPUT"]); !os.IsNotExist(err) {
-		t.Fatal("invalid release PR published a workflow mode")
+		t.Fatal("invalid CI request published a workflow mode")
+	}
+}
+
+// A tag dispatch has no PR merge. It can warm shared caches only for the
+// matching main checkout, and it cannot qualify a release for CI reuse.
+func TestReleaseCacheDispatch(t *testing.T) {
+	f := newFixture(t, nil)
+	f.envMap["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+	f.envMap["GITHUB_REF"] = "refs/heads/main"
+	f.envMap["GITHUB_SHA"] = f.event.Pull.Base.SHA
+	testGit(t, f.root, "", "checkout", "--quiet", "main")
+	testGit(t, f.root, "", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "tag", "-a", "v2026-11-02", "-m", "Release")
+	testGit(t, f.root, "", "update-ref", "refs/tags/v2026-11-01", f.parent)
+
+	for _, tag := range []string{"v2026-11-01", "v2026-11-31", "v2026-11-02^{}"} {
+		f.envMap["RELEASE_TAG"] = tag
+		f.requirePlanRejected(t)
+	}
+	f.envMap["RELEASE_TAG"] = "v2026-11-02"
+	f.envMap["GITHUB_REF"] = "refs/tags/v2026-11-02"
+	f.requirePlanRejected(t)
+	f.envMap["GITHUB_REF"] = "refs/heads/main"
+	if err := f.run(t.Context(), []string{"plan"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(f.envMap["GITHUB_OUTPUT"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobs checks
+	payload, ok := strings.CutPrefix(string(raw), "mode=cache\nchecks=")
+	if !ok || json.Unmarshal([]byte(payload), &jobs) != nil || !jobs.Build || !jobs.Image || jobs.Browser ||
+		strings.Join(jobs.Targets, " ") != "check test-sync test-sync-race test-scripts test-scripts-race" {
+		t.Fatalf("unexpected cache selection: %s", raw)
+	}
+	if f.run(t.Context(), []string{"finish"}) == nil {
+		t.Fatal("cache build must not create validation evidence")
 	}
 }
 
