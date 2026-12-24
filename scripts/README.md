@@ -26,7 +26,7 @@ go -C scripts test ./...
 go -C scripts test -race ./...
 ```
 
-`make check`, `make test`, and `make test-race` cover both Go modules.
+`make check`, `make test`, and `make test-race` cover both Go modules. Use `make test-scripts test-scripts-race` for automation tests alone.
 `make deps` downloads dependencies for both modules. `make upgrade-tools` updates only automation dependencies.
 
 Smoke clients define the response fields they inspect under `internal/smoke/`, following [the public wire contract](../specs/WIRE.md).

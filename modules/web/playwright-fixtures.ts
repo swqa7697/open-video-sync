@@ -140,4 +140,4 @@ export const test = base.extend<BrowserOptions & { guestBrowser: Browser }>({
   },
 });
 
-export type { Browser, Page } from '@playwright/test';
+export type { Browser, BrowserContext, Page } from '@playwright/test';

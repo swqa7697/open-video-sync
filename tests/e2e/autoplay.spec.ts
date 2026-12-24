@@ -89,7 +89,7 @@ test.describe('autoplay permission', () => {
         addEventListener('DOMContentLoaded', () => {
           let selected = false,
             last = '';
-          const timer = setInterval(() => {
+          const observe = () => {
             const input =
                 document.querySelector<HTMLInputElement>('#local-video'),
               status = document.querySelector<HTMLElement>(
@@ -114,8 +114,15 @@ test.describe('autoplay permission', () => {
               last = status;
               console.log(`ovs-autoplay-status:${status}`);
             }
-            if (status === 'gesture_required') clearInterval(timer);
-          }, 25);
+            if (status === 'gesture_required') observer.disconnect();
+          };
+          const observer = new MutationObserver(observe);
+          observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributeFilter: ['disabled', 'data-state'],
+          });
+          observe();
         });
       }, fixture.toString('base64'));
       const p = await guest.newPage();

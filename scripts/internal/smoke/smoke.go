@@ -50,6 +50,24 @@ func Docker(ctx context.Context, args ...string) (string, error) {
 	return Run(ctx, nil, "docker", args...)
 }
 
+// WaitFor probes immediately, then backs off until the external service is ready
+// or the deadline expires. The deadline also bounds each probe.
+func WaitFor(ctx context.Context, timeout time.Duration, probe func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var last error
+	for delay := 25 * time.Millisecond; ctx.Err() == nil; delay = min(2*delay, 500*time.Millisecond) {
+		if last = probe(ctx); last == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(delay):
+		}
+	}
+	return errors.Join(ctx.Err(), last)
+}
+
 // StatusError reports a non-200 API response and its bounded public error code.
 type StatusError struct {
 	Method, Path string

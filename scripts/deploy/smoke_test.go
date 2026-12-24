@@ -101,15 +101,11 @@ func TestDeploymentSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := sshTarget{host: "root@127.0.0.1", options: []string{"-F", "/dev/null", "-p", sshPort, "-i", filepath.Join(dir, "client"), "-o", "UserKnownHostsFile=" + known, "-o", "StrictHostKeyChecking=yes"}}
-	deadline := time.Now().Add(45 * time.Second)
-	for {
-		if _, err := target.output(ctx, "docker info >/dev/null"); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("isolated SSH/Docker fixture did not start")
-		}
-		time.Sleep(time.Second)
+	if err := smoke.WaitFor(ctx, 45*time.Second, func(ctx context.Context) error {
+		_, err := target.output(ctx, "docker info >/dev/null")
+		return err
+	}); err != nil {
+		t.Fatal("isolated SSH/Docker fixture did not start:", err)
 	}
 	if _, err := target.output(ctx, "docker compose version"); err == nil {
 		t.Fatal("fixture unexpectedly includes Compose")
@@ -383,16 +379,12 @@ func TestDeploymentSmoke(t *testing.T) {
 	}
 	caddy := remoteExec("docker ps -q --filter label=com.docker.compose.service=caddy")
 	var pem string
-	deadline = time.Now().Add(20 * time.Second)
-	for {
+	if err := smoke.WaitFor(ctx, 20*time.Second, func(ctx context.Context) error {
+		var err error
 		pem, err = target.output(ctx, "docker exec "+shellQuote(caddy)+" cat /data/caddy/pki/authorities/local/root.crt")
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal(err)
-		}
-		time.Sleep(time.Second)
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(pem)) {
@@ -404,7 +396,9 @@ func TestDeploymentSmoke(t *testing.T) {
 	}}
 	tlsClient := &http.Client{Transport: tlsTransport}
 	defer tlsClient.CloseIdleConnections()
-	if err := waitPublic(ctx, c.URL, 20*time.Second, tlsClient, io.Discard); err != nil {
+	if err := smoke.WaitFor(ctx, 20*time.Second, func(ctx context.Context) error {
+		return checkPublic(ctx, c.URL, tlsClient, io.Discard)
+	}); err != nil {
 		t.Fatal("IP HTTPS without SNI:", err)
 	}
 	client.HTTP, client.Base, client.Host, client.Origin = tlsClient, c.URL, "8.8.8.8", c.URL

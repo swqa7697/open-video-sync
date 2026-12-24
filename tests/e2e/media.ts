@@ -63,67 +63,68 @@ export async function generatedVideo(
     );
     await page.goto('http://localhost/ovs-fixture');
     const chunks = await page.evaluate(
-      async ({ count, audio, keyframeSeconds, width, height }) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('Canvas unavailable.');
-        const frames: { timestamp: number; bytes: number[]; key: boolean }[] =
-          [];
-        const encoder = new VideoEncoder({
-          output(chunk) {
-            const bytes = new Uint8Array(chunk.byteLength);
-            chunk.copyTo(bytes);
-            frames.push({
-              timestamp: chunk.timestamp,
-              bytes: Array.from(bytes),
-              key: chunk.type === 'key',
+      async ({ count, audio, audioOnly, keyframeSeconds, width, height }) => {
+        type Frame = { timestamp: number; bytes: Uint8Array; key: boolean };
+        const frames: Frame[] = [],
+          sound: Frame[] = [];
+        if (!audioOnly) {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas unavailable.');
+          const encoder = new VideoEncoder({
+            output(chunk) {
+              const bytes = new Uint8Array(chunk.byteLength);
+              chunk.copyTo(bytes);
+              frames.push({
+                timestamp: chunk.timestamp,
+                bytes,
+                key: chunk.type === 'key',
+              });
+            },
+            error(error) {
+              throw error;
+            },
+          });
+          encoder.configure({
+            codec: 'vp8',
+            width,
+            height,
+            bitrate: 600000,
+            framerate: 30,
+          });
+          for (let frame = 0; frame < count; frame++) {
+            ctx.fillStyle = '#101820';
+            ctx.fillRect(0, 0, width, height);
+            if (width !== 640 || height !== 360) {
+              // A visible outer edge makes cropping obvious in aspect-ratio captures.
+              ctx.strokeStyle = '#32d399';
+              ctx.lineWidth = 8;
+              ctx.strokeRect(4, 4, width - 8, height - 8);
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.font = '32px monospace';
+            ctx.fillText('OVS synthetic video / CC0', 20, 80);
+            ctx.fillText(`${frame} / ${(frame / 30).toFixed(3)} s`, 20, 140);
+            // 16 bright/dark bit cells permit independent canvas readback of the displayed frame.
+            for (let bit = 0; bit < 16; bit++) {
+              ctx.fillStyle = (frame >> bit) & 1 ? '#ffffff' : '#000000';
+              ctx.fillRect(bit * 32, 240, 32, 64);
+            }
+            const source = new VideoFrame(canvas, {
+              timestamp: Math.round((frame * 1000000) / 30),
+              duration: Math.round(1000000 / 30),
             });
-          },
-          error(error) {
-            throw error;
-          },
-        });
-        encoder.configure({
-          codec: 'vp8',
-          width,
-          height,
-          bitrate: 600000,
-          framerate: 30,
-        });
-        for (let frame = 0; frame < count; frame++) {
-          ctx.fillStyle = '#101820';
-          ctx.fillRect(0, 0, width, height);
-          if (width !== 640 || height !== 360) {
-            // A visible outer edge makes cropping obvious in aspect-ratio captures.
-            ctx.strokeStyle = '#32d399';
-            ctx.lineWidth = 8;
-            ctx.strokeRect(4, 4, width - 8, height - 8);
+            encoder.encode(source, {
+              keyFrame: frame % (30 * keyframeSeconds) === 0,
+            });
+            source.close();
+            if (encoder.encodeQueueSize > 30) await encoder.flush();
           }
-          ctx.fillStyle = '#ffffff';
-          ctx.font = '32px monospace';
-          ctx.fillText('OVS synthetic video / CC0', 20, 80);
-          ctx.fillText(`${frame} / ${(frame / 30).toFixed(3)} s`, 20, 140);
-          // 16 bright/dark bit cells permit independent canvas readback of the displayed frame.
-          for (let bit = 0; bit < 16; bit++) {
-            ctx.fillStyle = (frame >> bit) & 1 ? '#ffffff' : '#000000';
-            ctx.fillRect(bit * 32, 240, 32, 64);
-          }
-          const source = new VideoFrame(canvas, {
-            timestamp: Math.round((frame * 1000000) / 30),
-            duration: Math.round(1000000 / 30),
-          });
-          encoder.encode(source, {
-            keyFrame: frame % (30 * keyframeSeconds) === 0,
-          });
-          source.close();
-          if (encoder.encodeQueueSize > 30) await encoder.flush();
+          await encoder.flush();
+          encoder.close();
         }
-        await encoder.flush();
-        encoder.close();
-        const sound: { timestamp: number; bytes: number[]; key: boolean }[] =
-          [];
         if (audio) {
           const encoder = new AudioEncoder({
             output(chunk) {
@@ -131,7 +132,7 @@ export async function generatedVideo(
               chunk.copyTo(bytes);
               sound.push({
                 timestamp: chunk.timestamp,
-                bytes: Array.from(bytes),
+                bytes,
                 key: true,
               });
             },
@@ -165,6 +166,7 @@ export async function generatedVideo(
       {
         count: seconds * 30,
         audio,
+        audioOnly: options.audioOnly,
         keyframeSeconds: options.keyframeSeconds ?? 1,
         width: options.width ?? 640,
         height: options.height ?? 360,
@@ -248,9 +250,7 @@ export async function generatedVideo(
       );
     }
     const frames = [
-      ...(options.audioOnly
-        ? []
-        : chunks.frames.map((f) => ({ ...f, track: 1 }))),
+      ...chunks.frames.map((f) => ({ ...f, track: 1 })),
       ...chunks.sound.map((f) => ({ ...f, track: 2 })),
     ].sort((a, b) => a.timestamp - b.timestamp);
     const clusters: Buffer[] = [];
@@ -264,7 +264,7 @@ export async function generatedVideo(
         h[0] = 0x80 | frame.track;
         h.writeInt16BE(Math.round(frame.timestamp / 1000) - time, 1);
         h[3] = frame.key ? 0x80 : 0;
-        return ebml(0xa3, Buffer.concat([h, Buffer.from(frame.bytes)]));
+        return ebml(0xa3, Buffer.concat([h, frame.bytes]));
       });
       clusters.push(
         ebml(

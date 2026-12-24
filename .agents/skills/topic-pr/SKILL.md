@@ -23,7 +23,7 @@ sources. Target `dev` only. Leave versions and release preparation to
    and announce its URL.
 3. **Continue through review.** Follow the
    [CI and review loop](references/loop.md) for new and existing PRs. Require
-   full `CI / validate` and independently check
+   a successful `CI / CI result` for all selected jobs and independently check
    [Greptile filters and CodeRabbit activity](../review-comments-fix/references/feedback.md).
    Use `review-comments-fix` for review findings as directed in the loop. A CI
    failure alone also requires investigation. Every push starts a fresh round.
