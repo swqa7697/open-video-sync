@@ -1739,27 +1739,36 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
   expect(await panelKeys.evaluate((state) => state.events)).toEqual([]);
   await panelKeys.evaluate((state) => state.stop());
   await panelKeys.dispose();
-  // Firefox also resizes the viewport on entry. That event dismisses open menus.
-  const enterFullscreen = async () => {
-    const ready = await page.evaluateHandle((resizes) => {
-      const entered = new Promise<void>((resolve) =>
-        document.addEventListener('fullscreenchange', () => resolve(), {
-          once: true,
-        }),
-      );
-      const resized =
-        resizes &&
-        new Promise<void>((resolve) =>
-          window.addEventListener('resize', () => resolve(), { once: true }),
+  // Wait for the exit event before re-entering. Chromium can clear
+  // fullscreenElement before it delivers fullscreenchange.
+  const changeFullscreen = async (action: 'enter' | 'exit') => {
+    const ready = await page.evaluateHandle(
+      (resizes) => {
+        const changed = new Promise<void>((resolve) =>
+          document.addEventListener('fullscreenchange', () => resolve(), {
+            once: true,
+          }),
         );
-      return { done: Promise.all([entered, resized]) };
-    }, browserName === 'firefox');
-    await clickPlayerControl(page, 'Fullscreen locally');
+        // Firefox also resizes the viewport on entry, dismissing open menus.
+        const resized =
+          resizes &&
+          new Promise<void>((resolve) =>
+            window.addEventListener('resize', () => resolve(), { once: true }),
+          );
+        return { done: Promise.all([changed, resized]) };
+      },
+      action === 'enter' && browserName === 'firefox',
+    );
+    if (action === 'enter')
+      await clickPlayerControl(page, 'Fullscreen locally');
+    else await page.keyboard.press('Escape');
     await ready.evaluate(({ done }) => done);
     await ready.dispose();
-    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(
+      action === 'enter',
+    );
   };
-  await enterFullscreen();
+  await changeFullscreen('enter');
   await danmakuSettings.press('ArrowDown');
   await expect(preferences).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1778,11 +1787,8 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
   await page.keyboard.press('Escape');
   await expect(fullscreenStatistics).toHaveCount(0);
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect
-    .poll(() => page.evaluate(() => !!document.fullscreenElement))
-    .toBe(false);
-  await enterFullscreen();
+  await changeFullscreen('exit');
+  await changeFullscreen('enter');
   await openPlayerMenu(page, 'keyboard');
   await page
     .getByRole('menuitem', { name: 'Video statistics', exact: true })
