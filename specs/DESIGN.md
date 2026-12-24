@@ -10,7 +10,7 @@ Implementation status and validation evidence belong under `.misc/`, separate fr
 
 OVS is a private, self-hosted tool for watching together. A participant selects media, creates a room, shares an invitation, and plays with others.
 Keep anonymous persistent identities, multiple private rooms, host permissions, basic waiting, local files, and online video sources. Support danmaku where available.
-Each participant obtains media independently. OVS carries control messages and bounded matching metadata only.
+Each participant obtains media independently. OVS carries control messages and bounded descriptors. A direct video descriptor includes the link that the user chooses to share.
 
 Use Go, Vue 3, TypeScript, Vite, Pinia, SQLite, and WebSocket. Embed the frontend in one application container.
 Keep persistent application data in `/data`. Direct HTTP works; an optional external reverse proxy owns HTTPS.
@@ -29,10 +29,11 @@ Alternative transports are outside first-release work. Keep WebSocket without a 
 
 ```mermaid
 flowchart LR
-    A[Participant browsers] <-->|Control and matching metadata| R[Go room coordinators in memory]
+    A[Participant browsers] <-->|Control and selected media descriptor| R[Go room coordinators in memory]
     R -->|Persistent changes only| D[(SQLite in /data)]
     D -->|Startup load| R
     A --> L[Each participant's local file]
+    A --> U[Direct video host]
     A <--> H[Each participant's playback helper]
     H <--> V[Online video sources and their media CDNs]
 ```
@@ -71,7 +72,7 @@ Keep the shell at the dynamic viewport height, with a bounded main region betwee
 
 Form input rows reserve space for their actions independently of input values and pending labels. Combine media parts and asynchronous feedback in one compact row. Empty feedback does not reserve a section unless the owner explicitly needs one stable line. Summaries use ellipsis and a separate native popover for full text; opening details does not change the form or dialog height. Reset details when content changes, retain status announcements and keyboard access, and isolate popover keys from form submission and playback. At a fixed viewport and language, automatic feedback must not resize or reposition form actions.
 
-Seek previews remain browser-local and never issue playback commands or readiness changes. Coalesce pointer movement and serialize thumbnail work, retaining the last preview while loading the latest target. Local previews use a separate, lazy video decoder owned by the adapter, with cancellation and source cleanup. Wait for frame presentation before capture; a changed position or completed seek alone does not establish the decoded image. Never seek the synchronized element for a preview. Render the target frame above its time, clamp the card inside the progress bar, and keep the time visible when a thumbnail is unavailable. Do not animate pointer tracking or show a sticky touch-hover preview.
+Seek previews remain browser-local and never issue playback commands or readiness changes. Coalesce pointer movement and serialize thumbnail work, retaining the last preview while loading the latest target. Local files and direct links use a separate, lazy video decoder for previews owned by the adapter, with cancellation and source cleanup. Wait for frame presentation before capture; a changed position or completed seek alone does not establish the decoded image. Never seek the synchronized element for a preview. Render the target frame above its time, clamp the card inside the progress bar, and keep the time visible when a thumbnail is unavailable. Do not animate pointer tracking or show a sticky touch-hover preview.
 
 ## 3. Trust boundaries and data ownership
 
@@ -79,7 +80,8 @@ Seek previews remain browser-local and never issue playback commands or readines
 | ----------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------- |
 | Local video bytes, filename, path, file handle, object URL              | Local player only                       | Never                                                     |
 | Platform cookies and login tokens                                       | Browser/manager session only            | Never                                                     |
-| Signed media URLs and provider responses                                | Helper memory only                      | Never                                                     |
+| Direct video URL and duration                                           | Browser video element                   | Current room selection only                               |
+| Helper-resolved media URLs and provider responses                       | Helper memory only                      | Never                                                     |
 | Media bytes and danmaku payloads                                        | Browser-local delivery and rendering    | Never                                                     |
 | Local fingerprint, size, duration                                       | Matching metadata                       | Memory; selected descriptor may persist                   |
 | Bilibili BV ID, CID, part, optional episode ID, duration                | Matching metadata                       | Memory; selected descriptor may persist                   |
@@ -260,9 +262,15 @@ Probe codec support using the actual player. Do not transcode or promise unteste
 
 ## 8. Online playback and required proof of concept
 
-### 8.1 Selected path
+### 8.1 Playback paths
 
-Use an OVS-page-only Tampermonkey playback bridge and OVS-owned player. Do not use an iframe, platform tab, server resolver, or CORS proxy for playback. A separate launcher branch on top-level platform pages imports only the video selection into OVS.
+The Online picker and Quick actions recognize supported online video pages before treating other HTTP and HTTPS URLs as direct video links. Keep the [direct descriptor](WIRE.md#encoding-and-common-values) intact, including repeated and signed query parameters. Show the hostname in summaries. Explain sharing beside the input. Typing, pasting and searching do not trigger media requests.
+
+For direct links, preview in a disposable native video element. Require a decoded frame, a positive video width and a finite duration within protocol bounds. A failed preview leaves the room unchanged. After confirmation, persist the descriptor through the normal authorized creation or selection path. All members receive the full link in their room snapshots. Keep it out of personal history, persisted browser preferences, logs and diagnostics.
+
+Load the direct URL as the native video source in each browser. Allow HTTP and HTTPS in `media-src` and keep `connect-src` restricted. Use no helper, server fetch, custom request headers or proxy. Match the exact URL and duration within 250 ms. Share the native controls, observations, cancellation, seek preview and readiness logic with local playback. Only revoke object URLs allocated for local files. On access or decode failure, offer local retry. Replacing an expired link requires normal video selection permission.
+
+For online videos that require platform access, use an OVS-page-only Tampermonkey playback bridge and OVS-owned player. Do not use an iframe, platform tab, server resolver, or CORS proxy for playback. A separate launcher branch on top-level platform pages imports only the video selection into OVS.
 Each participant installs the helper and uses their own platform access. `BilibiliAdapter` handles DASH playback for Bilibili, including on-demand videos, multipart selection, and text danmaku. `AgeAdapter` plays AGE TV over HLS using the room’s shared source key.
 Implement DASH AV1, HEVC, and AVC video with AAC audio. Require each exact codec string to pass the participant's MediaSource support check before selection. At the remembered playable quality or highest playable quality, prefer AV1, then HEVC (`hvc1` or `hev1`), then AVC (`avc1` or `avc3`). Share the video codec allowlist between helper selection and frontend metadata validation. Keep codec selection browser-local.
 Validate AVC, AV1, and HEVC separately against live platform delivery. Live streams, paid episodic formats, DRM, other codecs, and mobile require separate scope and validation.
@@ -421,7 +429,7 @@ Each anonymous identity owns at most 100 online history entries and an enabled-b
 
 Expose authenticated `GET` and `POST /api/v1/me/history`, `DELETE /api/v1/me/history/{entryId}`, `DELETE /api/v1/me/history`, and `PATCH /api/v1/me/history/preferences`. Use existing origin, CSRF, size, and strict JSON boundaries. Derive ownership from the session; do not accept a target identity. Reads use memory. Mutations commit before updating memory and returning the current list and preference. History failure must not interrupt shared playback.
 
-The frontend records once only when the current connected owner observes matching online media actually playing while the shared phase is playing. Autoplay probes, preview, waiting, gesture denial, and local files do not qualify. Suppress repeats across pause/resume, buffering, correction, and quality reloads. Deleting the current entry must not make the ongoing sample loop recreate it. Cancel or ignore obsolete identity and media work, and clear client caches after identity changes.
+The frontend records once only when the current connected owner observes matching online media actually playing while the shared phase is playing. Autoplay probes, preview, waiting, gesture denial, local files and direct links do not qualify. Suppress repeats across pause/resume, buffering, correction, and quality reloads. Deleting the current entry must not make the ongoing sample loop recreate it. Cancel or ignore obsolete identity and media work, and clear client caches after identity changes.
 
 Home selection, video replacement, and the global history Quick action share a searchable history list. Selecting an entry prefills the exact episode for fresh resolution through that participant's platform access. Home creation and room replacement remain explicit confirmation steps. All members can browse and manage their own history; only members with media-selection permission may replace the room video. Mark the current video and preserve its position when selected again. Closing a room does not remove personal history. Losing an identity makes its history inaccessible to a newly created identity.
 
@@ -429,7 +437,7 @@ Home selection, video replacement, and the global history Quick action share a s
 
 Enforce membership, host policy, current connection, epoch, media generation, and revision in the server's memory-owned state.
 Use high-entropy credentials, HttpOnly cookies, exact Origin/Host checks, CSRF protection, safe text rendering, CSP, and bounded strict JSON decoding.
-Do not expose platform credentials, invitation secrets, session tokens, or raw provider failures in logs or diagnostics.
+Do not expose direct links, platform credentials, invitation secrets, session tokens, or raw provider failures in logs or diagnostics.
 Use the configured public origin for links, cookies, and helper scope. Trust forwarding headers only from explicitly configured proxy peers.
 
 Bound frames, room members, sockets, queues, request rates, and slow-client deadlines with internal defaults.
@@ -450,7 +458,7 @@ If discovery has no response or cross-tab messaging is unavailable, explain conn
 
 ### Player context menu and statistics overlay
 
-Right-clicking the video surface opens a player-owned context menu. ContextMenu and Shift+F10 offer the same menu from player focus. Preserve native context menus on controls, editable elements, and overlays. Clamp the menu inside the player and viewport, support arrow/Home/End navigation, and close on Escape or outside input without toggling playback. For online videos, **Open original page** opens the canonical page for the selected part or episode in a new tab. For videos with danmaku, offer local visibility and reload actions. Keep the reload action out of the danmaku preferences panel. Do not offer a copy-video-link action.
+Right-clicking the video surface opens a player-owned context menu. ContextMenu and Shift+F10 offer the same menu from player focus. Preserve native context menus on controls, editable elements, and overlays. Clamp the menu inside the player and viewport, support arrow/Home/End navigation, and close on Escape or outside input without toggling playback. For online videos, **Open original page** opens the shared direct URL or the canonical page for the selected part or episode in a new tab. For videos with danmaku, offer local visibility and reload actions. Keep the reload action out of the danmaku preferences panel. Do not offer a copy-video-link action.
 
 Local and online media offer Video statistics and Keyboard shortcuts. Add the same actions to Quick actions. Keep statistics as a compact, dark, translucent nonmodal overlay at the player's upper-left corner; constrain it to the available player area and scroll its contents when needed. Opening statistics does not pause playback or pin the control bar. Ordinary player shortcuts continue outside the overlay's interactive controls. Clicking inside the overlay does not toggle playback. Its close button and Escape dismiss it before fullscreen exit when browser keyboard handling permits. Show available resolution, frame rate, audio/video bitrates and codecs, per-track segment positions, forward buffer, aggregate download activity, and component versions. Do not show MIME type, player type, hosts, dropped frames, or per-track speed fields. Update values and the network graph without decorative animation. Shortcut help isolates keys like other player dialogs.
 

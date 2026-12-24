@@ -26,13 +26,13 @@
 
 ---
 
-Open Video Sync (OVS) is a private, self-hosted app for watching videos together. Each participant supplies their own media; OVS synchronizes playback without uploading, storing, or relaying video.
+Open Video Sync (OVS) is a private, self-hosted app for watching videos together. Each browser loads the video directly. OVS synchronizes playback without uploading, storing, or relaying video.
 
 The initial release is in development. OVS supports:
 
 - **Private rooms** with reusable invitation links and codes, without registration.
 - **Synchronized play, pause, seeking, and playback speed**, with optional waiting for everyone.
-- **Local files and online video sources** with shared episode selection for online videos. Quality controls and danmaku depend on the source.
+- **Local files and online video sources** with shared episode selection for online videos when available. Quality controls and danmaku depend on the source.
 - **Host controls** for room settings, invitations, and participants, with separate playback and video selection permissions.
 - **English and Simplified Chinese**, light and dark modes, and browser-local preferences.
 
@@ -86,13 +86,25 @@ creation or replacement. Room replacement requires video-selection permission.
 Browsing history leaves playback unchanged.
 
 You can delete entries, clear history, or pause recording. History excludes local
-videos, room details, and playback progress. It survives room closure and server
+videos, direct links, room details, and playback progress. It survives room closure and server
 restart. Forgetting your identity creates a new identity that cannot access the
 old history. Each video still uses your own access to the platform when opened again.
 
 ### Online playback
 
-Each participant installs the **OVS playback helper** in Tampermonkey from the OVS site they use. If you already have the helper, update the existing script. Review the site permissions and reload OVS. One installation covers all supported online video sources. Each participant uses their own account where required. Credentials stay in the browser. Local files work without the helper.
+#### Direct video links
+
+Paste an HTTP or HTTPS video URL into **Online** on the home page or in **Change video**. You can also paste it into **Quick actions** to fill the same field. Select **Preview video** to check playback and duration. Choose **Create room** or **Use this video** to share it.
+
+Any host can serve the video, including a file server, an S3 bucket or a CDN. The link can be public, private or pre-signed. It needs no file extension or OVS helper. Use the URL that delivers the video itself. A storage provider’s sharing page may only display a web page.
+
+> **Sharing a link grants every room member the full URL, including any signature.** OVS stores it with the selected room video in SQLite. Only share links you trust with everyone who can join. Use HTTPS for private links. Replacing the video does not revoke a link someone already received.
+
+Each browser must be able to reach, decode and seek the video with a finite duration. Browser security rules still apply. The media host sees each viewer’s requests. If a link expires, use **Change video** to share a fresh one.
+
+#### Online videos that use the playback helper
+
+Each participant installs the **OVS playback helper** in Tampermonkey from the OVS site they use. If you already have the helper, update the existing script. Review the site permissions and reload OVS. One installation covers all online video sources that require the helper. Each participant uses their own account where required. Credentials stay in the browser. Local files work without the helper.
 
 Paste a full video link or identifier in **Online** or **Quick actions**. OVS recognizes the source automatically. Preview the video and confirm the part or episode. A season link starts at the first main episode. If a series offers multiple playback sources, review the suggested source before confirming. An episode link keeps your source and episode selection.
 

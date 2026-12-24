@@ -61,7 +61,7 @@ Use the host-only HttpOnly session cookie. Keep API responses uncached. Validate
 
 `GET /version` needs no session and performs no storage access. Return the running binary's build version and the release versions of its embedded frontend and helper. Keep this metadata uncached; it does not report the helper installed in the browser.
 
-`HistoryVideo` uses the corresponding online video descriptor fields with `durationMs` replaced by `title` and `episodeTitle`. Each string allows up to 160 Unicode scalar values and 640 UTF-8 bytes, excluding control characters.
+`HistoryVideo` uses the corresponding online video descriptor fields with `durationMs` replaced by `title` and `episodeTitle`. Each string allows up to 160 Unicode scalar values and 640 UTF-8 bytes, excluding control characters. Direct links are excluded from history.
 `WatchHistory` is `{recordingEnabled:boolean,entries:[{entryId,video:HistoryVideo,lastPlayedAtMs}]}`. Keep up to 100 entries across all supported online video sources, most recent first, scoped to the authenticated identity.
 Merge Bilibili entries by EP when present, otherwise by BV and part. Merge AGE TV entries by series and episode index across playback sources only when the episode title is a decimal number, `第N集`, or `第N集完结` and the number matches the index after removing leading zeros. Otherwise include the source key in the identity. Keep the latest exact selection for replay.
 
