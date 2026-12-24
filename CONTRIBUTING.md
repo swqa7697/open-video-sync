@@ -117,7 +117,10 @@ If both local development and CI need live coverage, use a separate, explicitly 
 
 ## Release preparation
 
-Use the repository's [release-pr](.agents/skills/release-pr/SKILL.md) instructions.
-Version bump targets change `versions.toml` without staging, committing, or pushing.
+Merge development changes into `dev` through topic PRs. CI rejects PRs into `main` from any source except this repository's `dev` branch.
+Follow [release-pr](.agents/skills/release-pr/SKILL.md) to open or reuse the `dev` to `main` PR before bumping versions.
+Only reviewed CI fixes and the approved release commit for that PR may go directly to `dev`.
+Version bump targets run only on `dev` and change `versions.toml` without staging, committing, or pushing.
+`make release-commit` requires local `dev` to match `origin/dev` before committing and pushing.
 Keep module versions independent. Publish changelog entries under date-only headings, `## [YYYY-MM-DD]`, with the newest release first.
 `make release-tag` uses that newest entry's date as the annotated tag, `vYYYY-MM-DD`, and includes only that entry's notes. Tagging requires a separate request and confirmation on clean, current `main`.

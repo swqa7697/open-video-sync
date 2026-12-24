@@ -11,12 +11,37 @@ import (
 	"github.com/swqa7697/open-video-sync/scripts/internal/releaseinfo"
 )
 
-func (a *app) branch() (string, error) {
-	raw, err := a.git("symbolic-ref", "--quiet", "--short", "HEAD")
+const releaseBranch = "dev"
+
+func (a *app) requireBranch(name string) error {
+	raw, err := a.git("symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
-		return "", errors.New("release commands require an attached branch")
+		return errors.New("release commands require an attached branch")
 	}
-	return strings.TrimSpace(raw), nil
+	if strings.TrimSuffix(raw, "\n") != "refs/heads/"+name {
+		return fmt.Errorf("this release command requires the %s branch", name)
+	}
+	return nil
+}
+
+func (a *app) headMatchingOrigin(branch string) (string, error) {
+	head, err := a.git("rev-parse", "HEAD^{commit}")
+	if err != nil {
+		return "", err
+	}
+	head = strings.TrimSpace(head)
+	ref := "refs/heads/" + branch
+	remote, err := a.git("ls-remote", "--heads", "origin", ref)
+	if err != nil {
+		return "", err
+	}
+	// ls-remote also matches ref name suffixes. Require the exact branch and commit.
+	for line := range strings.SplitSeq(remote, "\n") {
+		if line == head+"\t"+ref {
+			return head, nil
+		}
+	}
+	return "", fmt.Errorf("HEAD must equal current origin/%s", branch)
 }
 
 func (a *app) changed(untracked bool) ([]string, error) {
@@ -57,12 +82,8 @@ type commitPlan struct {
 
 func (a *app) prepareCommit() (commitPlan, error) {
 	var plan commitPlan
-	branch, err := a.branch()
-	if err != nil {
+	if err := a.requireBranch(releaseBranch); err != nil {
 		return plan, err
-	}
-	if branch == "main" || branch == "master" {
-		return plan, errors.New("release commits require dev or a release topic branch")
 	}
 	paths, err := a.changed(false)
 	if err != nil {
@@ -104,23 +125,15 @@ func (a *app) prepareCommit() (commitPlan, error) {
 		}
 		files = append(files, "CHANGELOG.md")
 	}
-	head, err := a.git("rev-parse", "HEAD^{commit}")
+	head, err := a.headMatchingOrigin(releaseBranch)
 	if err != nil {
 		return plan, err
-	}
-	head = strings.TrimSpace(head)
-	remote, err := a.git("ls-remote", "--heads", "origin", "refs/heads/"+branch)
-	if err != nil {
-		return plan, err
-	}
-	if remote != "" && strings.Fields(remote)[0] != head {
-		return plan, errors.New("HEAD differs from origin branch; push or reconcile existing commits separately before release-commit")
 	}
 	diff, err := a.git(append([]string{"diff", "HEAD", "--"}, files...)...)
 	if err != nil {
 		return plan, err
 	}
-	return commitPlan{branch, head, subject, diff, files}, nil
+	return commitPlan{releaseBranch, head, subject, diff, files}, nil
 }
 
 func (a *app) commit(yes bool) error {
@@ -150,7 +163,7 @@ func (a *app) commit(yes bool) error {
 	if _, err := a.git("push", "--no-follow-tags", "-u", "origin", "HEAD:refs/heads/"+plan.branch); err != nil {
 		return fmt.Errorf("release commit retained locally; inspect origin and explicitly retry only the branch push; do not bump again: %w", err)
 	}
-	fmt.Fprintf(a.out, "Pushed %s. Next: $release-pr (Codex) or /release-pr (Claude Code).\n", plan.subject)
+	fmt.Fprintf(a.out, "Pushed %s. Verify CI on the dev to main release PR.\n", plan.subject)
 	return nil
 }
 
@@ -158,12 +171,8 @@ type tagPlan struct{ head, name, message string }
 
 func (a *app) prepareTag() (tagPlan, error) {
 	var plan tagPlan
-	branch, err := a.branch()
-	if err != nil {
+	if err := a.requireBranch("main"); err != nil {
 		return plan, err
-	}
-	if branch != "main" {
-		return plan, errors.New("release tags require main")
 	}
 	paths, err := a.changed(true)
 	if err != nil {
@@ -172,17 +181,9 @@ func (a *app) prepareTag() (tagPlan, error) {
 	if len(paths) != 0 {
 		return plan, errors.New("release tagging requires a clean checkout, including untracked files")
 	}
-	head, err := a.git("rev-parse", "HEAD^{commit}")
+	head, err := a.headMatchingOrigin("main")
 	if err != nil {
 		return plan, err
-	}
-	head = strings.TrimSpace(head)
-	remote, err := a.git("ls-remote", "--heads", "origin", "refs/heads/main")
-	if err != nil {
-		return plan, err
-	}
-	if remote == "" || strings.Fields(remote)[0] != head {
-		return plan, errors.New("HEAD must equal current origin/main")
 	}
 	notes, exists, err := a.notes()
 	if err != nil {
@@ -199,7 +200,7 @@ func (a *app) prepareTag() (tagPlan, error) {
 	if strings.TrimSpace(local) != "" {
 		return plan, fmt.Errorf("%s already exists locally; inspect it rather than recreating it", name)
 	}
-	remote, err = a.git("ls-remote", "--tags", "origin")
+	remote, err := a.git("ls-remote", "--tags", "origin")
 	if err != nil {
 		return plan, err
 	}
