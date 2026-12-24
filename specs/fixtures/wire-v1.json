@@ -649,6 +649,26 @@
     }
   },
   {
+    "name": "direct video excludes browser whitespace in the path",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://cdn.invalid/a\ufeffb",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes an out-of-range IPv4 host",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://256.0.0.1/video",
+      "durationMs": 12000
+    }
+  },
+  {
     "name": "direct video requires HTTP or HTTPS",
     "contract": "media",
     "valid": false,

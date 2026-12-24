@@ -1291,6 +1291,7 @@ async function autoLoad(): Promise<void> {
     !transport.connected ||
     !video.value ||
     !overlay.value ||
+    pendingCommand.value ||
     loading.value ||
     descriptor.value
   )
@@ -1309,6 +1310,11 @@ async function autoLoad(): Promise<void> {
     await loadNative(file, selected);
   }
 }
+// A reconnect snapshot can carry a replacement before its command is resolved.
+// Retry after the snapshot is installed, without consuming the attempt while busy.
+watch(pendingCommand, (pending) => {
+  if (!pending) void autoLoad();
+});
 watch(
   () => props.helperGeneration,
   () => {

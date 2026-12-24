@@ -2,11 +2,11 @@ package contracts
 
 import (
 	"encoding/json"
-	"net/url"
 	"regexp"
-	"strconv"
 	"unicode"
 	"unicode/utf8"
+
+	whatwgurl "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 const (
@@ -24,6 +24,7 @@ var (
 	cidPattern       = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 	decimalIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,14}$`)
 	ageSourcePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	directAuthority  = regexp.MustCompile(`(?i)^https?://[^/?#@]+([/?#]|$)`)
 )
 
 // ProfilePatch replaces the optional name; an empty string clears it.
@@ -158,23 +159,19 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 // Validate syntax only. Each browser fetches the original URL, including the
 // exact query string and escaping supplied by the signer.
 func validDirectURL(raw string) bool {
-	if len(raw) > 8192 {
+	// Require an explicit authority without userinfo before browser parsing
+	// can normalize extra slashes or an empty username away.
+	if len(raw) > 8192 || !directAuthority.MatchString(raw) {
 		return false
 	}
 	for _, r := range raw {
-		if r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r) {
+		if r == '\\' || r == '\ufeff' || unicode.IsSpace(r) || unicode.IsControl(r) {
 			return false
 		}
 	}
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
-		return false
-	}
-	if port := u.Port(); port != "" {
-		_, err = strconv.ParseUint(port, 10, 16)
-		return err == nil
-	}
-	return true
+	// A URL rejected by the browser would make the entire room snapshot unreadable.
+	_, err := whatwgurl.Parse(raw)
+	return err == nil
 }
 
 // The episode is a one-based index within a specific AGE TV source.

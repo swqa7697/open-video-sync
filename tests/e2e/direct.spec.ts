@@ -17,6 +17,7 @@ import { generatedVideo } from './media';
 test('direct video links preserve signed queries across preview, shared playback and replacement', async ({
   browser,
   guestBrowser,
+  guestBrowserName,
   page,
 }) => {
   const video = await generatedVideo(browser, 12);
@@ -25,6 +26,29 @@ test('direct video links preserve signed queries across preview, shared playback
   const replacement = `${origin}/object?sig=synthetic%2Frenewed`;
   const guest = await appContext(guestBrowser);
   try {
+    // In the mixed room, lose the replacement acknowledgement after the server
+    // commits. The new selection arrives in the reconnect snapshot first.
+    const interruptReplacement = guestBrowserName === 'firefox';
+    let dropResult = false;
+    if (interruptReplacement) {
+      await page.routeWebSocket('**/ws/v1/rooms/*', (socket) => {
+        const server = socket.connectToServer();
+        let closed = false;
+        server.onMessage(async (data) => {
+          if (closed) return;
+          if (
+            dropResult &&
+            typeof data === 'string' &&
+            (JSON.parse(data) as { type: string }).type === 'command.result'
+          ) {
+            dropResult = false;
+            closed = true;
+            await socket.close({ code: 1013 });
+            await server.close();
+          } else socket.send(data);
+        });
+      });
+    }
     const other = await guest.newPage();
     const members = [page, other];
     let guestAllowed = false;
@@ -147,9 +171,15 @@ test('direct video links preserve signed queries across preview, shared playback
         'currentSrc',
         source,
       );
+    dropResult = interruptReplacement;
     await page
       .getByRole('button', { name: 'Use this video', exact: true })
       .click();
+    if (interruptReplacement) {
+      await page
+        .getByRole('button', { name: 'Check original command' })
+        .click();
+    }
     for (const member of members) {
       await expect(member.locator('video')).toHaveJSProperty(
         'currentSrc',
