@@ -1,4 +1,4 @@
-// Command ci selects and records full or release validation in one GitHub Actions job.
+// Command ci selects PR checks and records completed validation.
 package main
 
 import (
@@ -35,6 +35,7 @@ type record struct {
 
 type plan struct {
 	Record         record `json:"record"`
+	Checks         checks `json:"checks"`
 	Reason         string `json:"reason"`
 	FullRunID      int64  `json:"full_run_id,omitempty"`
 	FullRunAttempt int64  `json:"full_run_attempt,omitempty"`
@@ -100,10 +101,14 @@ func (a *app) run(ctx context.Context, args []string) error {
 	if err := a.writeJSON("plan.json", p); err != nil {
 		return err
 	}
-	if err := appendFile(a.env("GITHUB_OUTPUT"), "mode="+p.Record.Mode+"\n"); err != nil {
+	selected, err := json.Marshal(p.Checks)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("CI mode: %s (%s)\n", p.Record.Mode, p.Reason)
+	if err := appendFile(a.env("GITHUB_OUTPUT"), "mode="+p.Record.Mode+"\nchecks="+string(selected)+"\n"); err != nil {
+		return err
+	}
+	fmt.Printf("CI mode: %s (%s)\nChecks: %s\n", p.Record.Mode, p.Reason, selected)
 	return nil
 }
 

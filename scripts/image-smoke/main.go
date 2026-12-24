@@ -172,20 +172,10 @@ func checkHTTP(ctx context.Context, name string) error {
 	client := &http.Client{Timeout: time.Second}
 	defer client.CloseIdleConnections()
 	base := "http://" + port
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		err = request(ctx, client, base, "/health/ready", 204, want)
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
+	if err := smoke.WaitFor(ctx, 15*time.Second, func(ctx context.Context) error {
+		return request(ctx, client, base, "/health/ready", http.StatusNoContent, want)
+	}); err != nil {
+		return err
 	}
 	for path, code := range map[string]int{"/": 200, "/join": 200, "/api/v1/version": 200, "/userscripts/ovs-bilibili.user.js": 200, "/userscripts/absent.user.js": 404, "/api/v1/session": 404, "/api/v1/rooms/test/ws": 404, "/api/v2/rooms": 409, "/ws/v2/rooms/test": 409} {
 		if err := request(ctx, client, base, path, code, want); err != nil {

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 type fixtureSpec struct {
 	version, message, notes, mode string
 	extra, removeNotes, merge     bool
+	topicFiles                    []string
 }
 
 type fixture struct {
@@ -77,11 +79,12 @@ func newFixture(t *testing.T, change func(*fixtureSpec)) *fixture {
 			if mark >= 4 && path == "versions.toml" {
 				mode = spec.mode
 			}
-			fmt.Fprintf(&stream, "M %s inline %s\ndata %d\n%s\n", mode, path, len(files[path]), files[path])
+			fmt.Fprintf(&stream, "M %s inline %q\ndata %d\n%s\n", mode, path, len(files[path]), files[path])
 		}
 		stream.WriteString("\n")
 	}
 	files := map[string]string{"versions.toml": oldManifest, "CHANGELOG.md": fixtureNotes, "README.md": "base\n"}
+	baseFiles := maps.Clone(files)
 	commit(1, "refs/heads/main", "", "", "base", files)
 	files["README.md"] = "feature already tested by full CI\n"
 	commit(2, "refs/heads/dev", ":1", "", "feat: change behavior", files)
@@ -92,6 +95,12 @@ func newFixture(t *testing.T, change func(*fixtureSpec)) *fixture {
 	}
 	if spec.extra {
 		files["README.md"] = "untested new behavior\n"
+	}
+	if spec.topicFiles != nil {
+		files = baseFiles
+		for _, path := range spec.topicFiles {
+			files[path] = "changed\n"
+		}
 	}
 	merge := ""
 	if spec.merge {
@@ -326,11 +335,55 @@ func TestCIValidationModes(t *testing.T) {
 				t.Fatalf("mode = %s, want %s (%s)", p.Record.Mode, want, p.Reason)
 			}
 			output, err := os.ReadFile(f.envMap["GITHUB_OUTPUT"])
-			if err != nil || string(output) != "mode="+want+"\n" {
+			selected, _ := json.Marshal(p.Checks)
+			if err != nil || string(output) != "mode="+want+"\nchecks="+string(selected)+"\n" {
 				t.Fatalf("workflow output = %q, %v", output, err)
 			}
 			if want == "release" && (p.FullRunID != 400 || p.FullRunAttempt != 1) {
 				t.Fatal("release mode lost the full CI run identity")
+			}
+		})
+	}
+}
+
+// Exercise selection on the actual merge tree, including mixed PRs and paths
+// with newlines. A partial run must never qualify a later release for reuse.
+func TestTopicChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		paths   []string
+		targets string
+		browser bool
+		image   bool
+	}{
+		{"docs", []string{"README.md", "modules/web/README.md"}, "format-check", false, false},
+		{"server", []string{"modules/sync/internal/rooms/room.go"}, "check test-sync test-sync-race", true, true},
+		{"web", []string{"modules/web/src/App.vue"}, "check test-web", true, true},
+		{"helper", []string{"modules/helper/launcher.js"}, "check test-helper", true, true},
+		{"shared-parser", []string{"modules/helper/bridge-json.js"}, "check test-web test-helper", true, true},
+		{"mixed-tests", []string{"modules/web/src/a\nb.test.ts", "modules/sync/cmd/ovs/main_test.go"}, "check test-sync test-sync-race test-web", false, false},
+		{"browser", []string{"tests/e2e/media.ts"}, "check", true, false},
+		{"container", []string{"deploy/Dockerfile"}, "check test-scripts test-scripts-race", false, true},
+		{"shared", []string{"modules/helper/helper.test.mjs", "Makefile"}, "check test-sync test-sync-race test-web test-helper test-scripts test-scripts-race", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, func(s *fixtureSpec) { s.topicFiles = tc.paths })
+			f.event.Pull.Head.Ref, f.event.Pull.Base.Ref = "topic", "dev"
+			f.saveEvent(t)
+			if err := f.run(t.Context(), []string{"plan"}); err != nil {
+				t.Fatal(err)
+			}
+			p := f.readPlan(t)
+			if strings.Join(p.Checks.Targets, " ") != tc.targets || p.Checks.Build != (tc.targets != "format-check") ||
+				p.Checks.Browser != tc.browser || p.Checks.Image != tc.image {
+				t.Fatalf("unexpected jobs: %+v", p.Checks)
+			}
+			if tc.name == "shared" {
+				if p.Record.Mode != "full" {
+					t.Fatal("shared build changes must run all checks")
+				}
+			} else if p.Record.Mode != "partial" || f.run(t.Context(), []string{"finish"}) == nil {
+				t.Fatal("partial validation must not produce full evidence")
 			}
 		})
 	}

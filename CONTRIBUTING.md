@@ -77,8 +77,11 @@ make test test-race
 make build
 ```
 
+For a single module, run `make test-sync`, `make test-web`, `make test-helper`, or `make test-scripts`.
+Use `make test-sync-race` or `make test-scripts-race` for the corresponding Go race tests.
+
 For browser behavior, install Playwright browsers with `make browser-install`, then run `make test-e2e`.
-Browser journeys use up to four workers locally and two in CI, bounded by available CPUs, with a fresh application instance and database for each test. CI retains browser failure screenshots and traces for seven days.
+Browser journeys use up to four workers locally and two per CI shard, bounded by available CPUs, with a fresh application instance and database for each test. CI retains browser failure screenshots and traces for seven days.
 Set `OVS_E2E_PORT` to choose the first worker port when running another suite at the same time; the default is 18080.
 Use observable state or explicit response gates instead of sleeps. Keep timer boundaries in fake-clock tests.
 The routine suite captures screenshots on failure and retains failure traces.
@@ -87,6 +90,17 @@ Container checks use `make image image-smoke`; reverse-proxy checks use `make pr
 See [deployment validation](deploy/README.md#remote-deployment-validation) and [network checks](tests/network/README.md) for specialized checks.
 Routine tests remain offline. Live Bilibili and actual-network checks require separate validation.
 Retain implementation evidence under ignored `.misc/`. Local results do not establish hosted CI success.
+
+### Pull request checks
+
+The `plan` job compares the test merge with the PR base. For PRs into `dev`, `partial` mode runs the checks affected by the combined diff.
+Documentation-only changes run formatting checks. Module changes run static checks and the relevant module tests, including race tests for Go.
+Changes to shared helper exports also run web tests. Runtime changes exercise the combined application in four Playwright shards and run image and Caddy smoke checks.
+Unit-test-only changes skip browser and container checks. Shared build inputs, CI changes and unrecognized paths trigger `full` mode.
+
+The build job shares one production binary and its generated assets with the checks and browser shards. The container job builds independently from the Dockerfile.
+Use `CI result` as the required check. It verifies that every selected job passed.
+Only a successful full run can publish reusable validation evidence. PRs into `main` require full validation unless the release metadata check verifies a matching full run.
 
 ### Bilibili test data
 

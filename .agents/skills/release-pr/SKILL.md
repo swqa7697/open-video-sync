@@ -56,7 +56,7 @@ writes and validation modes. Check `.github/workflows/ci.yaml` and
 and exact test merge. A local pass, unrelated push, old success or empty check
 list cannot satisfy the gate.
 
-| Stage                                                          | Evidence required from `CI / validate`                                                                            |
+| Stage                                                          | Evidence required from `CI / CI result`                                                                           |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Before choosing or applying a new bump, and after code repairs | Successful `full` mode on the current source and base, including all full steps, validation summary and artifact. |
 | Final isolated release commit, including a resumed release     | Successful `full` or verified `release` mode with matching direct-parent full evidence.                           |
@@ -73,8 +73,8 @@ Read the `Select validation mode` log. The label never selects reduced CI. In
   artifact, digest, recorded identities and attempt. A release-mode run supplies
   no reusable full record. Missing, expired or mismatched evidence or lookup
   failure requires full validation. Invalid release metadata can fail planning.
-- Checkout, Go setup and planning run. Full-only setup, install, tests, image,
-  proxy, tracked-output checks, `make ci-finish` and new full artifact upload
+- Checkout, Go setup, planning, and the final job status check run.
+  Build, tests, image, proxy, `make ci-finish` and new full artifact upload
   are expected to be skipped. Record both run links and distinguish executed
   from reused checks. Re-fetch both tips independently because release mode
   skips the finish step.

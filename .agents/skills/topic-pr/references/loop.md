@@ -34,11 +34,12 @@ Verify the workflow, app, PR, head, base and latest attempt. Account for the
 synthetic merge commit whose parents are the event's base and source. A newer
 pending attempt supersedes an earlier success.
 
-- **CI** runs `CI / validate` on `pull_request` into `dev` or `main` without
-  path, draft or label filters. Older runs can be cancelled. Topic PRs always
-  require `full` in the `Select validation mode` log. Check install, static,
-  unit, race, browser, image, proxy, tracked-file verification, `make ci-finish`
-  and the full validation record. Also require applicable external checks.
+- **CI** runs on `pull_request` into `dev` or `main` without trigger filters.
+  Older runs can be cancelled. Check `Select validation mode` in `plan` and
+  require `CI / CI result`. Topic PRs can use `partial` or `full`. For `partial`,
+  verify the selected checks against the PR diff. For `full`, verify install,
+  static, unit, race, all browser shards, image, proxy, tracked-file verification,
+  `make ci-finish` and the full record. Also require applicable external checks.
   Missing, cancelled, timed-out, failed and unexpectedly skipped required jobs
   block completion.
 - **Greptile** is configured for eligible topics. Correlate the app check,
@@ -63,7 +64,7 @@ pending attempt supersedes an earlier success.
 Poll pending work about every 30 seconds. Update the user during active work.
 Allow about two minutes for registration, then investigate missing triggers,
 runner queues, permissions and app status. Reassess a running review after
-about twenty minutes. Account for the CI job's 20-minute runtime limit
+about twenty minutes. Account for each CI job's configured timeout
 separately from queue time. Respect user deadlines and rate limits. Track
 elapsed time across polls. Keep waiting while work progresses. Report a
 confirmed missing trigger or outage after finishing independent work.

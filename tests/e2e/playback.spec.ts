@@ -8,7 +8,7 @@ import {
 import {
   clickPlayerControl,
   createLocalRoom,
-  dismissHelper,
+  installLocalHelper,
   invitationLink,
   openPlayerMenu,
   openQuickActions,
@@ -64,6 +64,7 @@ test('two independent local players match, play, change speed, seek, pause, reco
     });
     const other = await guest.newPage();
     other.on('pageerror', (e) => failures.push(e.message));
+    await installLocalHelper(page, guest);
     await page.goto('/');
     await createLocalRoom(
       page,
@@ -76,7 +77,6 @@ test('two independent local players match, play, change speed, seek, pause, reco
     const roomURL = page.url(),
       invitation = await invitationLink(page);
     await other.goto(invitation);
-    await dismissHelper(other);
     await expect(
       other.getByRole('status').filter({ hasText: 'Clock calibrated' }),
     ).toBeVisible();
@@ -142,9 +142,6 @@ test('two independent local players match, play, change speed, seek, pause, reco
       ),
     ).toBe(true);
     await page.locator('.video-stage').hover({ position: { x: 16, y: 8 } });
-    await page.screenshot({
-      path: testInfo.outputPath('playback-speed-narrow.png'),
-    });
     // Narrow screens reach the room heading and navigation before the player.
     expect(
       await page.evaluate(() => {
@@ -339,9 +336,6 @@ test('two independent local players match, play, change speed, seek, pause, reco
         .toBeCloseTo(10, 1);
       await expect.poll(() => decodedFrame(player)).toBe(300);
     }
-    await page.screenshot({
-      path: testInfo.outputPath('playback-speed-desktop.png'),
-    });
     // Seeking again while paused keeps both players at the new target.
     await seekTo(page, 12);
     for (const player of [page, other])
@@ -451,7 +445,6 @@ test('two independent local players match, play, change speed, seek, pause, reco
     );
     const tab = await page.context().newPage();
     await tab.goto(roomURL);
-    await dismissHelper(tab);
     await expect(
       tab.getByRole('status').filter({ hasText: 'Clock calibrated' }),
     ).toBeVisible();
@@ -474,7 +467,6 @@ test('two independent local players match, play, change speed, seek, pause, reco
       );
     await expect(other.locator('video')).toHaveJSProperty('paused', true);
     await other.reload();
-    await dismissHelper(other);
     await expect(other.getByTestId('media-status')).toHaveAttribute(
       'data-state',
       'no_media',

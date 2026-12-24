@@ -27,6 +27,7 @@ endif
 .PHONY: help install setup uninstall clean deps upgrade upgrade-backend upgrade-tools upgrade-frontend format tidy format-check lint check test test-race helper-build web-build build dev dev-web test-e2e test-e2e-measure browser-install image image-smoke proxy-smoke bump-major bump-minor bump-patch release-commit release-tag
 .PHONY: deploy deploy-status deploy-logs deploy-restart deploy-stop deploy-smoke
 .PHONY: ci-plan ci-finish
+.PHONY: test-sync test-scripts test-web test-helper test-sync-race test-scripts-race
 
 help: ## Show available commands
 	@printf 'Usage: make <target> [VERBOSE=1]\n\n'
@@ -106,19 +107,29 @@ check: format-check lint ## Run format checks, frontend/backend lint, and Vue ty
 	pnpm --dir $(WEB) run typecheck
 	@$(SUCCESS) "All static checks passed."
 
-test: web-build ## Run Go and frontend unit/integration tests
-	@$(INFO) "Running Go application, automation, frontend, and userscript tests..."
-	go -C $(SYNC) test ./...
-	go -C $(SCRIPTS) test ./...
-	pnpm --dir $(WEB) run test
-	pnpm --dir $(HELPER) run test
+test: test-sync test-scripts test-web test-helper ## Run Go and frontend unit/integration tests
 	@$(SUCCESS) "All tests passed."
 
-test-race: web-build ## Run Go tests with the race detector (requires a C compiler)
-	@$(INFO) "Running Go tests with the race detector..."
-	go -C $(SYNC) test -race ./...
-	go -C $(SCRIPTS) test -race ./...
+test-sync: web-build ## Run server tests with embedded assets
+	go -C $(SYNC) test ./...
+
+test-scripts: ## Run repository automation tests
+	go -C $(SCRIPTS) test ./...
+
+test-web: helper-build ## Run frontend tests
+	pnpm --dir $(WEB) run test
+
+test-helper: helper-build ## Run userscript tests
+	pnpm --dir $(HELPER) run test
+
+test-race: test-sync-race test-scripts-race ## Run Go tests with the race detector (requires a C compiler)
 	@$(SUCCESS) "Race tests passed."
+
+test-sync-race: web-build ## Run server race tests
+	go -C $(SYNC) test -race ./...
+
+test-scripts-race: ## Run repository automation race tests
+	go -C $(SCRIPTS) test -race ./...
 
 helper-build: ## Build helper distribution and copy it for Go embedding
 	pnpm --dir $(HELPER) run build
@@ -191,7 +202,7 @@ deploy-smoke: ## Exercise deployment through isolated SSH and Docker (requires p
 	@$(INFO) "Running the isolated deployment smoke test..."
 	OVS_DEPLOY_SMOKE=1 go -C $(SCRIPTS) test -count=1 -timeout=10m ./deploy -run TestDeploymentSmoke -v
 
-ci-plan: ## Select full or release validation for the current GitHub PR run
+ci-plan: ## Select affected checks, full validation, or release validation for a PR
 	go -C $(SCRIPTS) run ./ci plan
 
 ci-finish: ## Record completed CI checks and verify release source/base freshness

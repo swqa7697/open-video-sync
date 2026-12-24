@@ -6,7 +6,7 @@ import {
 import {
   clickPlayerControl,
   createLocalRoom,
-  dismissHelper,
+  installLocalHelper,
   invitationLink,
   seekTo,
   settings,
@@ -18,7 +18,7 @@ test('waiting, buffering, ready late joining, and host absence preserve controll
   browser,
 }) => {
   test.setTimeout(60000);
-  const fixture = await generatedVideo(browser, 60),
+  const fixture = await generatedVideo(browser),
     guest = await appContext(browser);
   const file = {
     name: 'policy-fixture.webm',
@@ -26,6 +26,7 @@ test('waiting, buffering, ready late joining, and host absence preserve controll
     buffer: fixture,
   };
   try {
+    await installLocalHelper(page, guest);
     await page.goto('/');
     await createLocalRoom(
       page,
@@ -40,15 +41,9 @@ test('waiting, buffering, ready late joining, and host absence preserve controll
       invitation = await invitationLink(page);
     const other = await guest.newPage();
     await other.goto(invitation);
-    await dismissHelper(other);
     await expect(
       other.getByRole('status').filter({ hasText: 'Clock calibrated' }),
     ).toBeVisible();
-    await page.locator('#local-video').setInputFiles(file);
-    await expect(page.getByTestId('media-status')).toHaveAttribute(
-      'data-state',
-      'ready',
-    );
     await clickPlayerControl(page, 'Play together');
     await expect(page.getByTestId('playback-phase')).toHaveAttribute(
       'data-state',
@@ -116,7 +111,6 @@ test('waiting, buffering, ready late joining, and host absence preserve controll
     );
     const late = await guest.newPage();
     await late.goto(roomURL);
-    await dismissHelper(late);
     await expect(
       late.getByRole('status').filter({ hasText: 'Clock calibrated' }),
     ).toBeVisible();
@@ -143,7 +137,6 @@ test('waiting, buffering, ready late joining, and host absence preserve controll
     );
     const returned = await page.context().newPage();
     await returned.goto(roomURL);
-    await dismissHelper(returned);
     await returned.locator('#local-video').setInputFiles(file);
     await expect(returned.getByTestId('media-status')).toHaveAttribute(
       'data-state',

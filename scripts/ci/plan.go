@@ -10,7 +10,10 @@ import (
 )
 
 func (a *app) choose(ctx context.Context, current record, event pullEvent) (plan, error) {
-	p := plan{Record: current, Reason: "ordinary pull request"}
+	p := plan{Record: current, Checks: fullChecks(), Reason: "ordinary pull request"}
+	if event.Pull.Base.Ref == "dev" {
+		return a.topicPlan(ctx, p)
+	}
 	if event.Pull.Base.Ref != "main" {
 		return p, nil
 	}
@@ -99,6 +102,7 @@ func (a *app) choose(ctx context.Context, current record, event pullEvent) (plan
 		return p, nil
 	}
 	p.Record.Mode, p.Reason = "release", "isolated release metadata with matching full CI"
+	p.Checks = checks{Targets: []string{}}
 	p.FullRunID, p.FullRunAttempt = full.RunID, full.RunAttempt
 	return p, nil
 }
