@@ -37,6 +37,8 @@ func TestSharedWireValues(t *testing.T) {
 			return DecodeRoomSettings(input)
 		case "media":
 			return DecodeMedia(input)
+		case "history":
+			return DecodeHistoryVideo(input)
 		default:
 			t.Fatalf("unknown fixture contract: %s", kind)
 			return nil, nil

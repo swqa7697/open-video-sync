@@ -206,6 +206,28 @@ func TestTimelineDurableRollbackMemoryControlsAndReplacedConnection(t *testing.T
 	if restored.Playback.Phase != "paused" || restored.Playback.PositionMs != 0 || restored.Playback.Rate != 1 || restored.Epoch == snap.Epoch || restored.Revision != 1 || restored.Media == nil || *restored.Media != command.Media {
 		t.Fatal("selected media did not restart paused at zero", restored)
 	}
+	rejoined, err := fresh.Connect(ctx, host, restored.RoomID, &sink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	age := contracts.ClientFrame{
+		Type: "media.select", CommandID: key(t), Epoch: restored.Epoch,
+		MediaGeneration: restored.MediaGeneration, ExpectedRevision: restored.Revision,
+		Media: contracts.MediaDescriptor{Kind: "age", SeriesID: "12345", SourceKey: "line", Episode: 2, DurationMs: 60000},
+	}
+	if err := fresh.Handle(ctx, rejoined, age); err != nil {
+		t.Fatal(err)
+	}
+	changed := age
+	changed.Media.SourceKey = "alternate"
+	expectCode(t, fresh.Handle(ctx, rejoined, changed), "invalid_command")
+	changed = age
+	changed.Media.Episode++
+	expectCode(t, fresh.Handle(ctx, rejoined, changed), "invalid_command")
+	stored, err := store.LoadRooms(ctx)
+	if err != nil || len(stored) != 1 || stored[0].Media == nil || *stored[0].Media != age.Media {
+		t.Fatal("changed retry lost the exact AGE TV selection", err)
+	}
 }
 
 func TestWaitingSeekSettingsAndSessionRevocation(t *testing.T) {

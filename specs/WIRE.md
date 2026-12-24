@@ -17,8 +17,12 @@ Durations range from 1 ms to seven days. Local file sizes range from 1 byte to 1
 
 `RoomSettings` is exactly `{everyoneCanControl:boolean, everyoneCanSelectMedia:boolean, waitForAll:boolean}`.
 Defaults are `false`, `false`, and `true`. Reject missing, unknown, or non-Boolean settings fields. `everyoneCanControl` governs playback; `everyoneCanSelectMedia` independently governs video and episode replacement. False restricts that action to the host; true allows all current members. The host always retains both permissions and exclusively manages room settings.
-Local descriptors are `{kind:"local",fingerprintVersion:1,digest,sizeBytes,durationMs,label?}`.
-Bilibili descriptors are `{kind:"bilibili",bvid,cid,part,durationMs,episodeId?}`. Bangumi includes `episodeId`, a positive decimal string of at most 15 digits without leading zeros, and uses `part:1`. Resolve season inputs to one concrete episode in the browser before sending a descriptor. No URLs, files, paths, cookies, handles, or provider payloads are accepted.
+
+`MediaDescriptor` accepts exactly one of these shapes. Resolve online links to a specific episode or part in the participant's browser. Exclude website and CDN hosts, URLs, files, paths, cookies, handles, and raw provider responses.
+
+- Local files use `{kind:"local",fingerprintVersion:1,digest,sizeBytes,durationMs,label?}`.
+- Bilibili uses `{kind:"bilibili",bvid,cid,part,durationMs,episodeId?}`. Bangumi includes `episodeId`, a positive decimal string of at most 15 digits without leading zeros, and uses `part:1`.
+- AGE TV uses `{kind:"age",seriesId,sourceKey,episode,durationMs}`. The series ID is a positive decimal string of at most 15 digits without leading zeros. The stable source key matches `^[a-z][a-z0-9_-]{0,31}$`. The episode is the integer path index from 1 through 10000 within that source. Each browser looks up the current source number from the key.
 
 Errors are `{code,message,requestId,retryable}` with bounded safe messages.
 Use HTTP 400 for invalid input, 401 for authentication, 403 for authorization, 404 for missing resources, 409 for conflicts, 413 for oversized bodies, 415 for unsupported content types, 429 for rate or capacity limits, and 503 for unavailable persistence or a busy server.
@@ -38,6 +42,11 @@ Use the host-only HttpOnly session cookie. Keep API responses uncached. Validate
 | `GET /me`                                   | None                                | Same profile/session shape                                               |
 | `PATCH /me`                                 | `{displayName}`                     | Same profile/session shape                                               |
 | `DELETE /session`                           | `{}`                                | `{forgotten:true}` after persistent revocation and socket closure        |
+| `GET /me/history`                           | None                                | Personal `WatchHistory`                                                  |
+| `POST /me/history`                          | `HistoryVideo`                      | Updated `WatchHistory`                                                   |
+| `DELETE /me/history/{entryId}`              | `{}`                                | Updated `WatchHistory`                                                   |
+| `DELETE /me/history`                        | `{}`                                | Updated `WatchHistory`                                                   |
+| `PATCH /me/history/preferences`             | `{recordingEnabled:boolean}`        | Updated `WatchHistory`                                                   |
 | `GET /rooms`                                | Optional `cursor` and `limit`       | `{rooms:[{roomId,title,role}],nextCursor}` from memory                   |
 | `POST /rooms`                               | `{title,settings,media}`            | `{snapshot,invitation,replayed}`                                         |
 | `POST /invitations/redeem`                  | Exactly `{linkSecret}` or `{code}`  | `{snapshot,replayed}`                                                    |
@@ -50,6 +59,10 @@ Use the host-only HttpOnly session cookie. Keep API responses uncached. Validate
 | `DELETE /rooms/{roomId}`                    | `{epoch,expectedRevision}`          | `{roomId,revision,closed:true}`                                          |
 
 `GET /version` needs no session and performs no storage access. Return the running binary's build version and the release versions of its embedded frontend and helper. Keep this metadata uncached; it does not report the helper installed in the browser.
+
+`HistoryVideo` uses the Bilibili or AGE TV descriptor fields with `durationMs` replaced by `title` and `episodeTitle`. Each string allows up to 160 Unicode scalar values and 640 UTF-8 bytes, excluding control characters.
+`WatchHistory` is `{recordingEnabled:boolean,entries:[{entryId,video:HistoryVideo,lastPlayedAtMs}]}`. Keep up to 100 entries across both providers, most recent first, scoped to the authenticated identity.
+Merge Bilibili entries by EP or by BV and part. Merge AGE TV entries by series and episode index across sources only when the episode title is a decimal number, `第N集`, or `第N集完结` and the number matches the index after removing leading zeros. Otherwise include the source key in the identity. Keep the latest exact selection for replay.
 
 `Invitation` is `{linkSecret,code}`. It has no expiry. GET reuses the current invitation without rotating it.
 While the room remains open, joining, failed joins, helper installation, reloads, leaving, sharing, removal, and elapsed time preserve the current invitation. Only an explicit host reset or room closure invalidates it. The current host can redeem the current invitation without changing membership. Empty rooms still close after the normal departure grace.

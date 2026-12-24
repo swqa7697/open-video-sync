@@ -91,6 +91,24 @@ func TestHistoryRetentionIdentityIsolationAndRestart(t *testing.T) {
 	if err != nil || first.Entries[0].EntryID != second.Entries[0].EntryID || second.Entries[0].Video.BVID != episode.BVID {
 		t.Fatal("EP identity not preserved", err)
 	}
+	age := contracts.HistoryVideo{Kind: "age", SeriesID: "12345", Episode: 2, Title: "Synthetic series"}
+	recordAge := func(source, label string) string {
+		t.Helper()
+		age.SourceKey, age.EpisodeTitle = source, label
+		result, err := service.Record(ctx, p, age)
+		if err != nil || len(result.Entries) != 100 || result.Entries[0].Video != age {
+			t.Fatal("AGE TV did not preserve the latest selection in the shared limit", err)
+		}
+		return result.Entries[0].EntryID
+	}
+	numbered := recordAge("a", "第02集")
+	if numbered == second.Entries[0].EntryID || recordAge("b", "第2集完结") != numbered || recordAge("c", "002") != numbered {
+		t.Fatal("numbered AGE TV episodes did not merge across sources independently of Bilibili")
+	}
+	special := recordAge("a", "SP")
+	if special == numbered || recordAge("b", "SP") == special || recordAge("a", "第03集") != special {
+		t.Fatal("ambiguous or mismatched AGE TV labels lost their source")
+	}
 	state, err = service.SetRecording(ctx, p, false)
 	if err != nil {
 		t.Fatal(err)
