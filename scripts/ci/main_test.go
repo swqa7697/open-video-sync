@@ -291,10 +291,15 @@ func TestReleaseCacheDispatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var jobs checks
+	var selected checks
 	payload, ok := strings.CutPrefix(string(raw), "mode=cache\nchecks=")
-	if !ok || json.Unmarshal([]byte(payload), &jobs) != nil || !jobs.Build || !jobs.Image || jobs.Browser ||
-		strings.Join(jobs.Targets, " ") != "check test-sync test-sync-race test-scripts test-scripts-race" {
+	want := []checkJob{
+		{"check", "check"},
+		{"go-test", "test-sync test-scripts"},
+		{"go-race", "test-sync-race test-scripts-race"},
+	}
+	if !ok || json.Unmarshal([]byte(payload), &selected) != nil || !selected.Build || !selected.Image || selected.Browser ||
+		!slices.Equal(selected.Jobs, want) {
 		t.Fatalf("unexpected cache selection: %s", raw)
 	}
 	if f.run(t.Context(), []string{"finish"}) == nil {
@@ -379,6 +384,9 @@ func TestCIValidationModes(t *testing.T) {
 			if want == "release" && (p.FullRunID != 400 || p.FullRunAttempt != 1) {
 				t.Fatal("release mode lost the full CI run identity")
 			}
+			if want == "release" && (len(p.Checks.Jobs) != 0 || p.Checks.Build || p.Checks.Browser || p.Checks.Image) {
+				t.Fatal("release mode scheduled redundant validation")
+			}
 		})
 	}
 }
@@ -389,19 +397,29 @@ func TestTopicChecks(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		paths   []string
-		targets string
+		jobs    []checkJob
 		browser bool
 		image   bool
 	}{
-		{"docs", []string{"README.md", "modules/web/README.md"}, "format-check", false, false},
-		{"server", []string{"modules/sync/internal/rooms/room.go"}, "check test-sync test-sync-race", true, true},
-		{"web", []string{"modules/web/src/App.vue"}, "check test-web", true, true},
-		{"helper", []string{"modules/helper/launcher.js"}, "check test-helper", true, true},
-		{"shared-parser", []string{"modules/helper/bridge-json.js"}, "check test-web test-helper", true, true},
-		{"mixed-tests", []string{"modules/web/src/a\nb.test.ts", "modules/sync/cmd/ovs/main_test.go"}, "check test-sync test-sync-race test-web", false, false},
-		{"browser", []string{"tests/e2e/media.ts"}, "check", true, false},
-		{"container", []string{"deploy/Dockerfile"}, "check test-scripts test-scripts-race", false, true},
-		{"shared", []string{"modules/helper/helper.test.mjs", "Makefile"}, "check test-sync test-sync-race test-web test-helper test-scripts test-scripts-race", true, true},
+		{"docs", []string{"README.md", "modules/web/README.md"}, []checkJob{{"format-check", "format-check"}}, false, false},
+		{"server", []string{"modules/sync/internal/rooms/room.go"}, []checkJob{
+			{"check", "check"}, {"go-test", "test-sync"}, {"go-race", "test-sync-race"},
+		}, true, true},
+		{"web", []string{"modules/web/src/App.vue"}, []checkJob{{"check", "check test-web"}}, true, true},
+		{"helper", []string{"modules/helper/launcher.js"}, []checkJob{{"check", "check test-helper"}}, true, true},
+		{"shared-parser", []string{"modules/helper/bridge-json.js"}, []checkJob{{"check", "check test-web test-helper"}}, true, true},
+		{"mixed-tests", []string{"modules/web/src/a\nb.test.ts", "modules/sync/cmd/ovs/main_test.go"}, []checkJob{
+			{"check", "check test-web"}, {"go-test", "test-sync"}, {"go-race", "test-sync-race"},
+		}, false, false},
+		{"browser", []string{"tests/e2e/media.ts"}, []checkJob{{"check", "check"}}, true, false},
+		{"container", []string{"deploy/Dockerfile"}, []checkJob{
+			{"check", "check"}, {"go-test", "test-scripts"}, {"go-race", "test-scripts-race"},
+		}, false, true},
+		{"shared", []string{"modules/helper/helper.test.mjs", "Makefile"}, []checkJob{
+			{"check", "check test-web test-helper"},
+			{"go-test", "test-sync test-scripts"},
+			{"go-race", "test-sync-race test-scripts-race"},
+		}, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, func(s *fixtureSpec) { s.topicFiles = tc.paths })
@@ -411,7 +429,7 @@ func TestTopicChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := f.readPlan(t)
-			if strings.Join(p.Checks.Targets, " ") != tc.targets || p.Checks.Build != (tc.targets != "format-check") ||
+			if !slices.Equal(p.Checks.Jobs, tc.jobs) || p.Checks.Build != (tc.name != "docs") ||
 				p.Checks.Browser != tc.browser || p.Checks.Image != tc.image {
 				t.Fatalf("unexpected jobs: %+v", p.Checks)
 			}

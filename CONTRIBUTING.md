@@ -94,7 +94,8 @@ Retain implementation evidence under ignored `.misc/`. Local results do not esta
 ### Pull request checks
 
 The `plan` job compares the test merge with the PR base. For PRs into `dev`, `partial` mode runs the checks affected by the combined diff.
-Documentation-only changes run formatting checks. Module changes run static checks and the relevant module tests, including race tests for Go.
+Documentation-only changes run formatting checks. The `check` job runs static checks and the selected web and helper tests.
+The `go-test` and `go-race` jobs each run the selected sync and scripts tests. CI skips both jobs when neither Go module needs tests.
 Changes to shared helper exports also run web tests. Runtime changes exercise the combined application in four Playwright shards and run image and Caddy smoke checks.
 Unit-test-only changes skip browser and container checks. Shared build inputs, CI changes and unrecognized paths trigger `full` mode.
 

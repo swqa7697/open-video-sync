@@ -26,8 +26,8 @@ func (a *app) planCache(ctx context.Context) error {
 		return errors.New("release tag must point to the dispatched main commit")
 	}
 	return a.outputChecks("cache", tag, checks{
-		Targets: []string{"check", "test-sync", "test-sync-race", "test-scripts", "test-scripts-race"},
-		Build:   true, Image: true,
+		Jobs:  modules{sync: true, scripts: true}.jobs(),
+		Build: true, Image: true,
 	})
 }
 
@@ -124,7 +124,7 @@ func (a *app) choose(ctx context.Context, current record, event pullEvent) (plan
 		return p, nil
 	}
 	p.Record.Mode, p.Reason = "release", "isolated release metadata with matching full CI"
-	p.Checks = checks{Targets: []string{}}
+	p.Checks = checks{Jobs: []checkJob{}}
 	p.FullRunID, p.FullRunAttempt = full.RunID, full.RunAttempt
 	return p, nil
 }
