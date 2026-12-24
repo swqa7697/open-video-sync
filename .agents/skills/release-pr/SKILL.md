@@ -79,7 +79,7 @@ contain proposed behavior that the remote release does not contain.
 
 ## Open or reuse the PR before any version bump
 
-For a new PR, prepare an English title such as `chore(release): prepare open-video-sync release`.
+Use the `WIP` prefix for the initial PR title and apply the `release` label.
 Follow the repository PR template when present. Include the reviewed source/base SHAs,
 implemented changes, known release gates, and actual validation. State that the version
 is not selected and hosted CI is pending. Do not run a bump command or edit release
@@ -87,10 +87,11 @@ metadata yet.
 
 Write the reviewed body with real newlines to a disposable file under `/tmp/codex/`
 and pass it with `--body-file`. Retained evidence belongs under `.misc/`.
-Recheck for an existing PR immediately before creation, then run:
+Recheck for an existing PR immediately before creation.
 
 ```bash
-gh pr create --base main --head dev --title "$release_title" --body-file "$body_file"
+gh pr create --base main --head dev --label release \
+  --title "WIP: prepare open-video-sync release" --body-file "$body_file"
 ```
 
 If creation fails or times out, query for an existing PR before retrying. Resolve the cause rather than
@@ -109,12 +110,14 @@ Read `.github/workflows/` and applicable required checks to identify the expecte
 Query the PR and its checks, then inspect the linked workflow runs:
 
 ```bash
-gh pr view "$pr_number" --json url,state,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid
+gh pr view "$pr_number" --json url,state,isCrossRepository,headRefName,headRefOid,baseRefName,baseRefOid,labels
 gh pr checks "$pr_number" --json name,state,bucket,workflow,event,link
 gh run view "$run_id" --json headSha,event,status,conclusion,attempt,jobs,url
 ```
 
 Confirm the PR is open from `dev` to `main` with `isCrossRepository` set to `false`.
+For a new or reused release PR missing the `release` label, run
+`gh pr edit "$pr_number" --add-label release` and verify the label again.
 Verify both SHAs against the fetched tips. Associate runs with that PR,
 workflow event, current source SHA, current base, and latest attempt. Account for PR
 workflows testing a synthetic merge commit. Do not compare unrelated push runs or use

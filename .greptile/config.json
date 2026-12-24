@@ -1,0 +1,237 @@
+{
+  "autoReview": ["open", "push", "rebase"],
+  "triggerOnDrafts": false,
+  "includeBranches": ["main", "dev"],
+  "disabledLabels": ["do-not-review", "release"],
+  "excludeAuthors": ["dependabot[bot]", "renovate[bot]"],
+  "ignoreKeywords": "WIP\nDO NOT MERGE\ndiff preview\nrelease open-video-sync",
+  "ignorePatterns": "**/*.md\n!**/AGENTS.md\n!**/CHANGELOG.md\n!specs/*.md\n.agents/**\n.claude/**\n.vscode/**\nLICENSE\n**/*.svg\n**/go.sum\n**/pnpm-lock.yaml\n**/node_modules/**\n**/dist/**\nmodules/sync/build/**\ntests/**\n**/*_test.go\n**/testdata/**\n**/*.test.*\n**/*.spec.*\n**/__tests__/**\n**/test-support/**\nmodules/web/playwright-fixtures.ts\nspecs/fixtures/**",
+  "strictness": 2,
+  "commentTypes": ["logic", "syntax"],
+  "statusCheck": true,
+  "shouldUpdateDescription": false,
+  "updateSummaryOnly": false,
+  "summarySection": { "included": true },
+  "sequenceDiagramSection": { "included": false },
+  "instructions": "Write in US English. Report concrete defects introduced by the diff. Trace changed behavior through callers and consumers, including the other end of a protocol. For each root cause, give the trigger, impact and smallest practical fix once. Use AGENTS.md and the relevant OVS contracts. Skip style, speculative refactors, test-only changes and requests for more tests. Revisit accepted live checks only for a changed integration contract or an identified regression.",
+  "rules": [
+    {
+      "id": "project-guidance",
+      "scope": ["**/AGENTS.md", "**/CHANGELOG.md", "specs/*.md"],
+      "rule": "Flag concrete contradictions between changed requirements, wire contracts, implementation and release workflows. Flag release notes that misstate user-visible behavior. Cite the conflicting code or workflow and skip wording suggestions."
+    },
+    {
+      "id": "go-ownership",
+      "scope": ["**/*.go", "**/go.mod"],
+      "rule": "Check the owning go.mod. The sync and scripts Go modules build independently. Smoke clients use the public protocol. Keep transport and SQLite drivers out of domain rules. Trace cancellation, blocked sends, goroutine shutdown and resource cleanup across errors. Flag races and process-wide locks held across storage waits."
+    },
+    {
+      "id": "media-privacy",
+      "scope": [
+        "modules/sync/internal/**",
+        "modules/sync/sql/**",
+        "modules/web/src/App.vue",
+        "modules/web/src/features/media/**",
+        "modules/web/src/features/player/**",
+        "modules/web/src/player/**",
+        "modules/web/src/stores/**",
+        "modules/web/src/transport/**",
+        "modules/helper/**"
+      ],
+      "rule": "Trace media through room messages, storage, diagnostics and logs. Limit synchronization to control state and bounded descriptors. Flag server or peer media transfer and leaks of filenames, paths, object URLs, danmaku or platform credentials. Browser-local helper transfers of bounded chunks are intentional. Keep signed URLs and raw provider responses inside the helper."
+    },
+    {
+      "id": "session-trust",
+      "scope": [
+        "modules/sync/cmd/ovs/**",
+        "modules/sync/internal/identity/**",
+        "modules/sync/internal/transport/**",
+        "modules/web/dev-server.ts"
+      ],
+      "rule": "Use the configured public origin for links and host-only HttpOnly cookie policy. Trust forwarded headers only from configured proxies. Check exact Origin on bootstrap, mutations and WebSocket admission, plus session-bound CSRF on authenticated HTTP mutations. Enforce expiry and revocation on existing sockets. Preserve direct HTTP and the two explicit loopback origins for Vite proxying."
+    },
+    {
+      "id": "wire-contract",
+      "scope": [
+        "modules/sync/internal/contracts/**",
+        "modules/sync/internal/transport/**",
+        "modules/web/src/transport/**",
+        "scripts/internal/smoke/**",
+        "specs/WIRE.md"
+      ],
+      "rule": "Compare Go and TypeScript encoders and decoders with WIRE.md. Reject unsupported versions, duplicate or unknown fields, oversized inputs and out-of-range numbers before effects. Check bounded public errors. Coalesce snapshots before assigning event sequences, preserve command results and disconnect slow consumers without blocking the room. Recover gaps with a fresh snapshot."
+    },
+    {
+      "id": "room-authority",
+      "scope": [
+        "modules/sync/internal/rooms/**",
+        "modules/sync/internal/transport/**",
+        "modules/web/src/features/rooms/**",
+        "modules/web/src/transport/room-socket.ts"
+      ],
+      "rule": "Serialize mutations through one coordinator per room. Authorized HTTP reads need no socket. Only the latest socket for a member in that room can control playback. Replaced tabs must pause and stop reconnecting. Removal revokes access immediately. Host departure enables everyoneCanControl without transferring management or changing everyoneCanSelectMedia."
+    },
+    {
+      "id": "room-entry",
+      "scope": [
+        "modules/sync/internal/rooms/**",
+        "modules/sync/internal/storage/rooms.go",
+        "modules/sync/internal/transport/http/rooms.go",
+        "modules/web/src/App.vue",
+        "modules/web/src/transport/api.ts",
+        "modules/web/src/transport/invitation.ts"
+      ],
+      "rule": "Only the host can retrieve invitation secrets. Recoverable storage and reuse after member removal are intentional. Only reset or closure invalidates an invitation. Keep pending secrets in the current browser history entry, outside logs and shared stores. Recover uncertain creation with a replay-only request or a lookup by the known room ID. Never silently create a second room."
+    },
+    {
+      "id": "command-retry",
+      "scope": [
+        "modules/sync/internal/rooms/playback.go",
+        "modules/sync/internal/contracts/socket.go",
+        "modules/sync/internal/transport/ws/**",
+        "modules/web/src/transport/room-socket.ts"
+      ],
+      "rule": "Check current authorization, connection ownership and epoch before deduplication. A retained identical command returns its original revision without reapplying it. Reject changed input under the same ID, including changed autoPlay. Check expected revision and media generation for new commands. Retry only the original envelope and require fresh intent after an epoch change."
+    },
+    {
+      "id": "playback-and-waiting",
+      "scope": [
+        "modules/sync/internal/rooms/**",
+        "modules/web/src/sync/**",
+        "modules/web/src/features/player/PlayerPanel.vue"
+      ],
+      "rule": "Manual seeks pause at the target and clear waiting and play intent. Rate changes preserve position, waiting and intent. Late joiners never enlarge a wait. Reject stale media or barrier reports. Keep wait, departure and startup grace periods distinct. After committing a replacement, advance media generation and reset position, rate and readiness. Episode selection can request autoPlay through the normal wait policy. Other replacements default to paused."
+    },
+    {
+      "id": "runtime-persistence",
+      "scope": ["modules/sync/internal/**", "modules/sync/sql/**"],
+      "rule": "Ordinary reads, authorization, playback controls, readiness and heartbeats use memory without SQL. Personal history writes are separate. Commit durable changes before publishing state or success. Failed writes leave memory and existing playback intact. Flag automatic storage probes or recovery. Keep progress, receipts, revisions and waits volatile. Recreate selected media paused at zero with a fresh epoch."
+    },
+    {
+      "id": "schema-upgrades",
+      "scope": [
+        "modules/sync/sql/**",
+        "modules/sync/internal/storage/**",
+        "modules/sync/cmd/ovs/**",
+        "scripts/deploy/**"
+      ],
+      "rule": "Compare fresh creation from schema.sql with the upgraded schema. Keep numbered migrations immutable and register consecutive IDs in embed.go. Startup must never migrate existing databases. Under the data lock, ovs migrate validates ledger checksums and selects pending IDs by prefix independently of user_version. Commit the batch, ledger and final schema version atomically."
+    },
+    {
+      "id": "personal-history",
+      "scope": [
+        "modules/sync/internal/history/**",
+        "modules/sync/internal/**/history.go",
+        "modules/sync/sql/**",
+        "modules/web/src/App.vue",
+        "modules/web/src/features/player/PlayerPanel.vue",
+        "modules/web/src/features/history/**",
+        "modules/web/src/stores/history.ts",
+        "modules/web/src/transport/history.ts"
+      ],
+      "rule": "Scope history and recording preferences to the session identity. Discard stale responses on identity changes. Record once on actual matching Bilibili playback by the connected owner, excluding previews, probes and quality reloads. Respect disabled recording and deletion. Deduplicate by EP or BV plus part, trim to 100 per identity atomically and exclude room data and progress. History failures must not interrupt playback."
+    },
+    {
+      "id": "player-lifetime",
+      "scope": [
+        "modules/web/src/sync/**",
+        "modules/web/src/player/**",
+        "modules/web/src/features/player/PlayerPanel.vue",
+        "modules/web/src/stores/connection.ts"
+      ],
+      "rule": "Use monotonic time for drift against the shared rate. Keep corrective seeks and programmatic events from issuing shared commands. Require actual playable state and autoplay permission before reporting ready. On room, adapter, media or ownership changes, cancel stale work and release timers, listeners, URLs and handles. Keep player objects and files out of Pinia."
+    },
+    {
+      "id": "local-matching",
+      "scope": [
+        "modules/web/src/player/fingerprint*.ts",
+        "modules/web/src/player/adapters/local.ts",
+        "modules/web/src/features/media/**",
+        "modules/web/src/features/player/PlayerPanel.vue"
+      ],
+      "rule": "Check that local matching binds the fingerprint to the room ID and file size, works on ordinary HTTP and checks duration within 250 ms. Only an explicit user label may accompany the descriptor. Cancel obsolete worker results. Thumbnail previews must use a separate decoder and leave shared playback and readiness unchanged."
+    },
+    {
+      "id": "helper-bridge",
+      "scope": [
+        "modules/helper/**",
+        "modules/sync/internal/helper/**",
+        "modules/web/dev-server.ts",
+        "modules/web/src/player/bilibili/bridge.ts",
+        "modules/web/src/features/media/HelperNotice.vue"
+      ],
+      "rule": "Restrict the privileged bridge to the exact top-level OVS origin. Validate source window, origin, bounded payload, client and handle ownership. Check release, protocol and build fingerprint together. Probes and previews must preserve active playback. Reject arbitrary page-supplied URLs, headers and methods. Check allowlisted HTTPS destinations and redirects."
+    },
+    {
+      "id": "bilibili-import",
+      "scope": [
+        "modules/helper/launcher.js",
+        "modules/helper/helper.user.js",
+        "modules/web/src/App.vue",
+        "modules/web/src/features/import/**",
+        "modules/web/src/features/import-handoff/**"
+      ],
+      "rule": "The top-level Bilibili launcher passes only the current validated selection to an exact OVS origin. It has no playback bridge or room access. Opening an import must not mutate a room. Require explicit confirmation and current selection permission. Bind handoff to the target tab and room snapshot. A timeout cannot authorize a fresh command or takeover. Only a matching server result confirms replacement."
+    },
+    {
+      "id": "bilibili-delivery",
+      "scope": [
+        "modules/helper/helper.user.js",
+        "modules/helper/media-*.js",
+        "modules/web/src/player/bilibili/**"
+      ],
+      "rule": "Resolve the exact BV, part, CID and optional EP with each participant's own access. Reject trial streams. Choose playable quality before codec preference. Check bounded Range reads, Content-Range, deadlines and cancellation. Preserve codec and representation across refresh. Verify initialization and SIDX bytes before switching mirrors. Seeks must invalidate stale reads and appends while preserving same-segment danmaku."
+    },
+    {
+      "id": "player-interactions",
+      "scope": [
+        "modules/web/src/App.vue",
+        "modules/web/src/components/**",
+        "modules/web/src/features/**",
+        "modules/web/src/i18n/**",
+        "modules/web/src/style.css"
+      ],
+      "rule": "Trace pointer and keyboard events through dialogs, editable fields, menus and player shortcuts. Flag accidental shared commands, permission bypasses and unreachable controls in English or Simplified Chinese. Render untrusted values as text. Keep volume, mute, quality, danmaku and fullscreen local. Statistics and preview failures must not affect readiness or expose private data."
+    },
+    {
+      "id": "build-and-automation",
+      "scope": [
+        "Makefile",
+        "tidy.sh",
+        "scripts/*.sh",
+        "scripts/notices/**",
+        "modules/*/package.json",
+        "modules/helper/scripts/**",
+        "modules/web/vite.config.ts",
+        "modules/web/pnpm-workspace.yaml",
+        "deploy/Dockerfile*",
+        ".github/workflows/**"
+      ],
+      "rule": "Check clean builds in dependency order. Generate the helper and its metadata before the web build, then embed both distributions in Go. Shared @ovs/helper exports are intentional. Verify the Docker context includes required inputs and the final image runs without Node. Check shell quoting, failure propagation and cleanup boundaries."
+    },
+    {
+      "id": "deployment",
+      "scope": [
+        "deploy/**",
+        "scripts/deploy/**",
+        "scripts/*-smoke/**",
+        "Makefile"
+      ],
+      "rule": "Preserve one OVS process per persistent /data directory. Stop the old service before running the verified candidate's migration and start the replacement only on success. Keep SSH host verification, direct HTTP, external TLS and WebSocket upgrades working. Never overwrite an operator's proxy configuration. Check that readiness failures reach the caller."
+    },
+    {
+      "id": "release-ci",
+      "scope": [
+        ".github/workflows/**",
+        "scripts/ci/**",
+        "scripts/release/**",
+        "scripts/internal/releaseinfo/**",
+        "scripts/internal/versions/**",
+        "scripts/versions.*",
+        "versions.toml",
+        "Makefile"
+      ],
+      "rule": "Release PRs must come from dev in the same repository and target main. The release label alone cannot authorize reduced CI. Require an isolated release metadata commit with verified full CI for its parent, the same PR and base. Missing evidence requires full CI. Keep sync, web and helper versions independent in versions.toml. Check date-only release headings and tags. Only an exact release tag on checked-out main selects a release image by default."
+    }
+  ]
+}
