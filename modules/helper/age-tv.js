@@ -1,7 +1,7 @@
-// AGE TV pages, the player and the CDN have independent trust boundaries.
+// AGE TV pages, the player and each source's CDNs have independent trust boundaries.
 // The page can choose identifiers only. URLs and signed parameters stay here.
 export function createAgeTV(
-  { site, player, cdn, source },
+  { site, player, cdns },
   request,
   displayText,
   chunk,
@@ -10,10 +10,10 @@ export function createAgeTV(
 ) {
   const segmentLimit = 16 * 1024 * 1024;
 
-  function checkURL(raw, kind) {
+  function checkURL(raw, kind, sourceKey, base) {
     if (typeof raw !== 'string' || raw.length > 4096 || /[\s\\#]/.test(raw))
       throw Error('destination-denied');
-    const url = new URL(raw);
+    const url = new URL(raw, base);
     if (url.username || url.password || url.protocol !== 'https:')
       throw Error('destination-denied');
     if (kind === 'detail' || kind === 'play') {
@@ -32,13 +32,16 @@ export function createAgeTV(
       )
         throw Error('destination-denied');
     } else {
+      // A master and its child can use different filenames. Allow up to
+      // five source directories plus two variant directories.
       const safePath =
         kind === 'manifest'
-          ? /^\/(?:[\w-]+\/){2,5}index\.m3u8$/
-          : /^\/(?:[\w-]+\/){2,5}[\w.-]+\.ts$/;
+          ? /^\/(?:[\w-]+\/){2,7}[\w-][\w.-]*\.m3u8$/
+          : /^\/(?:[\w-]+\/){2,7}[\w.-]+\.ts$/;
       if (
         (kind !== 'manifest' && kind !== 'segment') ||
-        url.origin !== cdn ||
+        !Object.hasOwn(cdns, sourceKey) ||
+        !cdns[sourceKey].includes(url.origin) ||
         !safePath.test(url.pathname)
       )
         throw Error('destination-denied');
@@ -118,7 +121,7 @@ export function createAgeTV(
         source: ordinal,
         sourceKey,
         name: names.get(sourceKey) || sourceKey,
-        supported: sourceKey === source,
+        supported: Object.hasOwn(cdns, sourceKey),
         episodes,
       });
     }
@@ -143,7 +146,7 @@ export function createAgeTV(
     });
     return parseCatalog(html, seriesId);
   }
-  function playerURL(page, expected) {
+  function playerURL(page, expected, sourceKey) {
     const canonical = /<link\s+rel="canonical"\s+href="([^"]{1,256})"/.exec(
       page,
     )?.[1];
@@ -151,7 +154,7 @@ export function createAgeTV(
       /<button\s+class="[^"]{0,100}\bactive\b[^"]{0,100}"[^<>]{0,512}\sdata-bs-target="#playlist-source-([a-z][a-z0-9_-]{0,31})"/.exec(
         page,
       )?.[1];
-    if (canonical !== expected || active !== source)
+    if (canonical !== expected || active !== sourceKey)
       throw Error('media-changed');
     const frame = /<iframe\s+id="iframeForVideo"\s+src="([^"]{1,4096})"/.exec(
       page,
@@ -172,6 +175,14 @@ export function createAgeTV(
         (line) => line && (!line.startsWith('#') || line.startsWith('#EXT')),
       );
     if (lines.shift() !== '#EXTM3U') throw Error('unsupported-stream');
+    if (
+      lines.some(
+        (line) =>
+          /^#EXT-X-(?:SESSION-)?KEY:/.test(line) &&
+          line !== '#EXT-X-KEY:METHOD=NONE',
+      )
+    )
+      throw Error('encrypted-stream');
     if (lines.some((line) => line.startsWith('#EXT-X-STREAM-INF:'))) {
       if (/^#EXT-X-VERSION:\d+$/.test(lines[0])) lines.shift();
       if (
@@ -181,7 +192,7 @@ export function createAgeTV(
         lines[1].startsWith('#')
       )
         throw Error('unsupported-stream');
-      const child = checkURL(new URL(lines[1], url).href, 'manifest');
+      const child = checkURL(lines[1], 'manifest', options.sourceKey, url);
       return playlist(child, options, true);
     }
     if (lines.pop() !== '#EXT-X-ENDLIST') throw Error('unsupported-stream');
@@ -192,10 +203,11 @@ export function createAgeTV(
       duration,
       discontinuity = false;
     for (const line of lines) {
+      if (line === '#EXT-X-KEY:METHOD=NONE' && duration === undefined) continue;
       if (duration !== undefined) {
         if (line.startsWith('#') || segments.length >= 5000)
           throw Error('unsupported-stream');
-        const location = checkURL(new URL(line, url).href, 'segment');
+        const location = checkURL(line, 'segment', options.sourceKey, url);
         entries.push('#EXTINF:' + duration + ',', segments.length + '.ts');
         segments.push(location);
         seconds += duration;
@@ -252,7 +264,7 @@ export function createAgeTV(
       episode > 10000
     )
       throw Error('invalid-request');
-    if (sourceKey !== source) throw Error('unsupported-stream');
+    if (!Object.hasOwn(cdns, sourceKey)) throw Error('unsupported-stream');
   }
   async function resolve(
     { seriesId, sourceKey, episode },
@@ -266,19 +278,22 @@ export function createAgeTV(
       throw Error('part-unavailable');
     const url =
       site + '/play/' + seriesId + '/' + selected.source + '/' + episode;
-    const options = { deadline, cancellations };
+    const options = { deadline, cancellations, sourceKey };
     const page = await request(url, {
       ...options,
       age: 'play',
       limit: 4 * 1024 * 1024,
     });
-    const frame = await request(playerURL(page, url), {
+    const frame = await request(playerURL(page, url, sourceKey), {
       ...options,
       age: 'player',
     });
     const location = /\bvar\s+Vurl\s*=\s*'([^']{1,4096})'\s*;/.exec(frame)?.[1];
     if (!location) throw Error('unsupported-stream');
-    const media = await playlist(checkURL(location, 'manifest'), options);
+    const media = await playlist(
+      checkURL(location, 'manifest', sourceKey),
+      options,
+    );
     return { seriesId, sourceKey, episode, ...media };
   }
 
@@ -298,6 +313,7 @@ export function createAgeTV(
       const get = () =>
         request(media.segments[segment], {
           age: 'segment',
+          sourceKey: media.sourceKey,
           binary: true,
           limit: segmentLimit,
           network,
@@ -313,10 +329,14 @@ export function createAgeTV(
         if (group.cancelled) throw Error('cancelled');
         if (
           fresh.manifest !== media.manifest ||
-          fresh.segments.some(
-            (url, index) =>
-              new URL(url).pathname !== new URL(media.segments[index]).pathname,
-          )
+          fresh.segments.some((url, index) => {
+            const before = new URL(media.segments[index]);
+            const after = new URL(url);
+            return (
+              before.origin !== after.origin ||
+              before.pathname !== after.pathname
+            );
+          })
         )
           throw Error('media-changed');
         media.segments = fresh.segments;

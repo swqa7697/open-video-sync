@@ -16,6 +16,7 @@ import { LocalAdapter } from '../../player/adapters/local';
 import {
   ageError,
   agePlayURL,
+  initialAgeSource,
   loadCatalog,
   previewAge,
   type AgeCatalog,
@@ -115,11 +116,7 @@ async function prepareAge(
     const details = await loadCatalog(inspection, seriesId);
     if (signal.aborted) return;
     catalog.value = details;
-    const initial = selected.sourceKey
-      ? details.sources.find((item) => item.sourceKey === selected.sourceKey)
-      : selected.source
-        ? details.sources.find((item) => item.source === selected.source)
-        : details.sources.find((item) => item.supported);
+    const initial = initialAgeSource(details.sources, selected);
     ageKey.value = initial?.sourceKey ?? '';
     episode.value = selected.episode ?? initial?.episodes[0]?.episode ?? 0;
   }

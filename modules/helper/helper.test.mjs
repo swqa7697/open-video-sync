@@ -1778,6 +1778,8 @@ const agePlaylist = [
 function ageProvider(options = {}) {
   return (url) => {
     const site = 'https://www.agedm.io';
+    const sourceKey = options.sourceKey ?? 'lzm3u8';
+    const cdn = options.cdn ?? 'https://v.lzcdn31.com';
     const ordinal = options.ordinal ?? 6;
     const path = '/play/123/' + ordinal + '/2';
     if (url.pathname === '/detail/123')
@@ -1785,9 +1787,13 @@ function ageProvider(options = {}) {
         body:
           '<title>Show &amp; Series - AGE动漫</title>' +
           '<button data-bs-target="#playlist-source-xigua"><span>VIP</span> 西瓜</button>' +
-          '<button data-bs-target="#playlist-source-lzm3u8">计算云</button>' +
+          '<button data-bs-target="#playlist-source-' +
+          sourceKey +
+          '">计算云</button>' +
           '<div id="playlist-source-xigua"><a href="/play/123/1/1">E1</a></div>' +
-          '<div id="playlist-source-lzm3u8"><a href="' +
+          '<div id="playlist-source-' +
+          sourceKey +
+          '"><a href="' +
           path +
           '">E2</a></div>',
       };
@@ -1799,7 +1805,7 @@ function ageProvider(options = {}) {
           path +
           '" />' +
           '<button class="nav-link active" data-bs-target="#playlist-source-' +
-          (options.active ?? 'lzm3u8') +
+          (options.active ?? sourceKey) +
           '">计算云</button>' +
           '<iframe id="iframeForVideo" src="https://m3u8.wuzhoupai.com:8443/?url=' +
           CANARY +
@@ -1808,16 +1814,20 @@ function ageProvider(options = {}) {
     if (url.hostname === 'm3u8.wuzhoupai.com')
       return {
         body:
-          "var Vurl = 'https://v.lzcdn31.com/20000101/demo/index.m3u8?auth=" +
+          "var Vurl = '" +
+          cdn +
+          '/20000101/demo/index.m3u8?auth=' +
           CANARY +
           "';",
       };
     if (url.pathname === '/20000101/demo/index.m3u8')
       return {
-        body: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n2000k/hls/index.m3u8',
+        body:
+          '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n' +
+          (options.child ?? '2000k/hls/index.m3u8'),
         finalUrl: options.redirect,
       };
-    if (url.pathname.endsWith('/hls/index.m3u8'))
+    if (url.pathname.endsWith('.m3u8'))
       return {
         body:
           options.manifest ??
@@ -1913,8 +1923,49 @@ test('AGE catalog and preview preserve playback, resolve the stable source and d
     (await f.call('ageBytes', { ...args, segment: 1 })).error,
     'unsupported-stream',
   );
+  // An expiry refresh may renew a query, but must keep the original resource.
+  options.invalidSegment = false;
+  options.expired = true;
+  options.cdn = 'https://v.lzv40.com';
+  assert.equal(
+    (await f.call('ageBytes', { ...args, segment: 1 })).error,
+    'media-changed',
+  );
   assert.ok(!JSON.stringify(f.replies).includes(CANARY));
   assert.ok(!JSON.stringify(f.replies).includes('https://'));
+});
+
+test('AGE previews and reads clear HLS across sources with different playlist names and depths', async () => {
+  const manifest = agePlaylist.replace(
+    '#EXTINF:4.16,',
+    '#EXT-X-KEY:METHOD=NONE\n#EXTINF:4.16,',
+  );
+  for (const [sourceKey, cdn, child] of [
+    ['lzm3u8', 'https://v.lzcdn31.com', '2000k/hls/mixed.m3u8'],
+    ['ffm3u8', 'https://setup.ffzy-ting.com', 'v1/main-720p.m3u8'],
+    ['bfzym3u8', 'https://v.fengbao14.com', 'hls/ep.2.m3u8'],
+    ['wjm3u8', 'https://v6.ppqrrs.com', 'a/b/c/2000k/hls/main.m3u8'],
+    ['hnm3u8', 'https://hn.bfvvs.com', 'vod.m3u8?token=' + CANARY],
+  ]) {
+    const f = fixture({
+      age: ageProvider({ sourceKey, cdn, child, manifest }),
+    });
+    const selection = { ...ageSelection, sourceKey };
+    const preview = await f.call('agePreview', selection);
+    assert.deepEqual(preview.value, { durationMs: 7260 }, sourceKey);
+    const opened = await f.call('ageOpen', { ...selection, generation: 1 });
+    assert.equal(opened.value.manifest, agePlaylist);
+    const first = await f.call('ageBytes', {
+      handle: opened.value.handle,
+      generation: 1,
+      segment: 0,
+      offset: 0,
+      seek: 0,
+    });
+    assert.equal(first.value.total, 1395 * 188);
+    assert.ok(f.requests.at(-1).url.startsWith(cdn + '/'));
+    assert.ok(!JSON.stringify(f.replies).includes(CANARY));
+  }
 });
 
 test('AGE rejects unsupported, encrypted, redirected or mismatched streams before downloading a segment', async () => {
@@ -1924,6 +1975,7 @@ test('AGE rejects unsupported, encrypted, redirected or mismatched streams befor
     { episode: 0 },
     { url: 'https://evil.invalid' },
     { sourceKey: 'xigua' },
+    { sourceKey: 'constructor' },
   ]) {
     assert.equal(
       (await f.call('agePreview', { ...ageSelection, ...extra })).ok,
@@ -1933,6 +1985,22 @@ test('AGE rejects unsupported, encrypted, redirected or mismatched streams befor
   assert.equal(f.requests.length, 0);
   for (const [options, error] of [
     [{ active: 'xigua' }, 'media-changed'],
+    [{ active: 'ffm3u8' }, 'media-changed'],
+    [{ cdn: 'https://vip.ffzy-plays.com' }, 'destination-denied'],
+    [
+      { child: 'https://vip.ffzy-plays.com/a/b/mixed.m3u8' },
+      'destination-denied',
+    ],
+    [{ child: '2000k/hls/mixed.m3u8.txt' }, 'destination-denied'],
+    [
+      {
+        manifest: agePlaylist.replace(
+          '0.ts',
+          'https://vip.ffzy-plays.com/a/b/one.ts',
+        ),
+      },
+      'destination-denied',
+    ],
     [
       { redirect: 'https://v.lzcdn31.com/20000101/other/index.m3u8' },
       'redirect-denied',
@@ -1957,14 +2025,17 @@ test('AGE rejects unsupported, encrypted, redirected or mismatched streams befor
           '#EXT-X-KEY:METHOD=AES-128,URI="https://evil.invalid/key"\n#EXTINF:4.16,',
         ),
       },
-      'unsupported-stream',
+      'encrypted-stream',
     ],
   ]) {
     const failed = fixture({ age: ageProvider(options) });
     assert.equal((await failed.call('agePreview', ageSelection)).error, error);
     assert.ok(
       failed.requests.every(
-        (r) => !r.url.includes('evil.invalid') && !r.url.includes('.ts'),
+        (r) =>
+          !r.url.includes('evil.invalid') &&
+          !r.url.includes('ffzy-plays.com') &&
+          !r.url.includes('.ts'),
       ),
     );
   }

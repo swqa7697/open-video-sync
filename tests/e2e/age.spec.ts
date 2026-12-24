@@ -37,20 +37,29 @@ test('AGE TV previews the shared source, then loads the same episode on two inde
     const ordinal=${ordinal};
     const segment=Uint8Array.from(atob('${segment}'),c=>c.charCodeAt(0));
     const GM_xmlhttpRequest=({url,onload})=>{
-      const {hostname,pathname}=new URL(url);
+      const {hostname,pathname,searchParams}=new URL(url);
       const reply={status:200,finalUrl:url};
       if(pathname==='/detail/9000000000001'){
         reply.responseText='<title>Blue room - AGE动漫</title>'
           +'<button data-bs-target="#playlist-source-xigua">Unavailable</button>'
+          +'<button data-bs-target="#playlist-source-ffm3u8">Cinema</button>'
           +'<button data-bs-target="#playlist-source-lzm3u8">Studio</button>'
           +'<div id="playlist-source-xigua"><a href="/play/9000000000001/1/1">第01集</a></div>'
+          +'<div id="playlist-source-ffm3u8"><a href="/play/9000000000001/2/1">第01集</a></div>'
           +'<div id="playlist-source-lzm3u8"><a href="/play/9000000000001/'+ordinal+'/1">第01集</a><a href="/play/9000000000001/'+ordinal+'/2">第02集</a></div>';
-      }else if(pathname.startsWith('/play/9000000000001/'+ordinal+'/')){
-        reply.responseText='<link rel="canonical" href="'+url+'"><button class="active" data-bs-target="#playlist-source-lzm3u8">Studio</button><iframe id="iframeForVideo" src="https://m3u8.wuzhoupai.com:8443/?url=synthetic-secret"></iframe>';
+      }else if(pathname.startsWith('/play/9000000000001/'+ordinal+'/')||pathname==='/play/9000000000001/2/1'){
+        const key=pathname==='/play/9000000000001/2/1'?'ffm3u8':'lzm3u8';
+        reply.responseText='<link rel="canonical" href="'+url+'"><button class="active" data-bs-target="#playlist-source-'+key+'"></button><iframe id="iframeForVideo" src="https://m3u8.wuzhoupai.com:8443/?url=synthetic-secret-'+key+'"></iframe>';
       }else if(hostname==='m3u8.wuzhoupai.com'){
-        reply.responseText="var Vurl = 'https://v.lzcdn31.com/20200101/abc123/index.m3u8';";
-      }else if(pathname.endsWith('index.m3u8')){
-        reply.responseText=['#EXTM3U','#EXT-X-TARGETDURATION:3',...Array.from({length:5},(_,i)=>(i?'#EXT-X-DISCONTINUITY\\n':'')+'#EXTINF:3,\\n'+i+'.ts?auth=synthetic-secret'),'#EXT-X-ENDLIST'].join('\\n');
+        const manifest=searchParams.get('url')==='synthetic-secret-ffm3u8'
+          ?'https://vip.ffzy-plays.com/20200101/abc123/movie-720p.m3u8'
+          :'https://v.lzcdn31.com/20200101/abc123/index.m3u8';
+        reply.responseText="var Vurl = '"+manifest+"';";
+      }else if(hostname==='v.lzcdn31.com'&&pathname.endsWith('/index.m3u8')){
+        reply.responseText='#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=800000\\n2000k/hls/mixed.m3u8';
+      }else if(pathname.endsWith('/2000k/hls/mixed.m3u8')||pathname.endsWith('/movie-720p.m3u8')){
+        const length=hostname==='vip.ffzy-plays.com'?4:5;
+        reply.responseText=['#EXTM3U','#EXT-X-TARGETDURATION:3',...Array.from({length},(_,i)=>(i?'#EXT-X-DISCONTINUITY\\n':'')+'#EXTINF:3,\\n'+i+'.ts?auth=synthetic-secret'),'#EXT-X-ENDLIST'].join('\\n');
       }else if(pathname.endsWith('.ts'))reply.response=segment.slice().buffer;
       else throw Error('Unexpected AGE request');
       const timer=setTimeout(()=>onload(reply),1);
@@ -83,6 +92,9 @@ test('AGE TV previews the shared source, then loads the same episode on two inde
       .getByRole('button', { name: 'Preview video', exact: true })
       .click();
     await expect(page.locator('.media-preview')).toContainText('unsupported');
+    await expect(
+      page.locator('#age-source option[value=xigua]'),
+    ).toBeDisabled();
     await page.locator('#age-source').selectOption('lzm3u8');
     await expect(page.locator('.media-preview')).toContainText('Blue room');
     await expect(page.locator('#age-episode')).toHaveValue('1');
@@ -128,6 +140,7 @@ test('AGE TV previews the shared source, then loads the same episode on two inde
       { timeout: 15000 },
     );
     await expect(other.locator('.episode-trigger')).toHaveCount(0);
+    await expect(other.locator('.video-description')).toContainText('Studio');
     await page.bringToFront();
     await page.keyboard.press('k');
     for (const member of [page, other]) {
@@ -211,9 +224,17 @@ test('AGE TV previews the shared source, then loads the same episode on two inde
       .click();
     await expect(dialog.locator('#age-source')).toHaveValue('lzm3u8');
     await expect(dialog.locator('#age-episode')).toHaveValue('1');
+    await dialog.locator('#age-source').selectOption('ffm3u8');
+    await expect(dialog.locator('#bilibili-url')).toHaveValue(
+      'https://www.agedm.io/play/9000000000001/2/1',
+    );
+    await expect(dialog.locator('.media-preview')).toContainText('Blue room');
     await expect(match).toBeVisible();
     await confirm.click();
     for (const member of [page, other]) {
+      await expect(member.locator('.video-description')).toContainText(
+        'Cinema',
+      );
       await expect(member.locator('.video-description')).toContainText(
         '第01集',
       );
@@ -222,9 +243,15 @@ test('AGE TV previews the shared source, then loads the same episode on two inde
         'ready',
       );
       await expect(member.locator('video')).toHaveJSProperty('paused', true);
+      // Cinema has four segments instead of Studio's five.
+      expect(
+        await member
+          .locator('video')
+          .evaluate((v: HTMLVideoElement) => v.duration),
+      ).toBeCloseTo(12, 1);
     }
     expect(sent.join('')).not.toMatch(
-      /synthetic-secret|\.m3u8|wuzhoupai|lzcdn31|agedm\.io|blob:/,
+      /synthetic-secret|\.m3u8|wuzhoupai|lzcdn31|ffzy-plays|agedm\.io|blob:/,
     );
   } finally {
     await guest.close();

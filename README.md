@@ -96,6 +96,8 @@ Each participant installs the **OVS playback helper** in Tampermonkey from the O
 
 Paste a full video link or identifier in **Online** or **Quick actions**. OVS recognizes the source automatically. Preview the video and confirm the part or episode. A season link starts at the first main episode. If a series offers multiple playback sources, review the suggested source before confirming. An episode link keeps your source and episode selection.
 
+For AGE TV, a series link selects 计算云 when available. You can also try 非凡, 暴风, 无尽, and 红牛 if the series lists them. OVS supports unencrypted MPEG-TS HLS. If a preview reports encryption or an unavailable address, try another source and check the episode before confirming. VIP 西瓜 uses a separate player and remains unavailable.
+
 Choose **Change video** to switch the playback source for everyone. OVS never switches sources automatically because different sources can have different cuts or durations. Each participant needs access to the full video. If access fails, check sign-in, membership, purchase, and region requirements on the video site.
 
 You can also open the **OVS** menu on a supported video, series, or episode page. Select your OVS site to preview the video, then create a room or confirm replacement in a room where you can change videos. Use **Open original page** in the player menu to return to the video site.

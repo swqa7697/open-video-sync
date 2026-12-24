@@ -73,7 +73,7 @@
     oversizeBytes: 0,
   };
   const publicError = (error) =>
-    /^(destination-denied|busy|cancelled|stale-generation|request-timeout|response-too-large|network-or-permission-denied|redirect-denied|access-expired|http-[0-9]{3}|invalid-range-response|unavailable|login-required|platform-access-denied|part-unavailable|unsupported-stream|unsupported-codec|invalid-danmaku|invalid-request|helper-incompatible|invalid-media|unknown-handle|invalid-range|media-changed|invalid-segment|rate-limited)$/.test(
+    /^(destination-denied|busy|cancelled|stale-generation|request-timeout|response-too-large|network-or-permission-denied|redirect-denied|access-expired|http-[0-9]{3}|invalid-range-response|unavailable|login-required|platform-access-denied|part-unavailable|unsupported-stream|encrypted-stream|unsupported-codec|invalid-danmaku|invalid-request|helper-incompatible|invalid-media|unknown-handle|invalid-range|media-changed|invalid-segment|rate-limited)$/.test(
       error.message,
     )
       ? error.message
@@ -139,11 +139,14 @@
       timeout = DEADLINE,
       thumbnail = false,
       age,
+      sourceKey,
       network,
     } = {},
   ) {
     const check = (value) =>
-      age ? ageTV.checkURL(value, age) : safeURL(value, media, thumbnail);
+      age
+        ? ageTV.checkURL(value, age, sourceKey)
+        : safeURL(value, media, thumbnail);
     check(url);
     if (cancellations?.cancelled) throw Error('cancelled');
     const requestTimeout = Math.min(

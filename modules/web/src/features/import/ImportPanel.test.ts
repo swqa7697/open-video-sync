@@ -10,7 +10,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { defineComponent, h } from 'vue';
 
 import { i18n } from '../../i18n';
-import { HelperBridge } from '../../player/bilibili/bridge';
+import { HelperBridge, HelperError } from '../../player/bilibili/bridge';
 import { roomFixture } from '../../test-support/room';
 import { decodeSnapshot, type Snapshot } from '../../transport/api';
 import type { MediaDescriptor } from '../../transport/contracts';
@@ -301,12 +301,12 @@ test('new room creation carries the previewed media only after explicit submissi
   ]);
 });
 
-test('a series import previews the first supported source, then allows editing the episode before confirmation', async () => {
+test('a series import keeps its preferred source and lets the user recover from an encrypted episode before confirmation', async () => {
   vi.stubGlobal('fetch', async () => json({ rooms: [], nextCursor: null }));
   vi.spyOn(HelperBridge.prototype, 'hello').mockResolvedValue();
   const source = {
     source: 3,
-    sourceKey: 'studio',
+    sourceKey: 'lzm3u8',
     name: 'Studio',
     supported: true,
     episodes: [
@@ -314,24 +314,31 @@ test('a series import previews the first supported source, then allows editing t
       { episode: 2, title: 'Second episode' },
     ],
   };
-  vi.spyOn(HelperBridge.prototype, 'call').mockImplementation(async (op) => {
-    if (op === 'ageCatalog')
-      return {
-        title: 'Synthetic title',
-        sources: [
-          {
-            ...source,
-            source: 1,
-            sourceKey: 'inactive',
-            name: 'Unavailable',
-            supported: false,
-          },
-          source,
-        ],
-      };
-    if (op === 'agePreview') return { durationMs: 42000 };
-    throw Error('Unexpected helper request');
-  });
+  vi.spyOn(HelperBridge.prototype, 'call').mockImplementation(
+    async (op, args) => {
+      if (op === 'ageCatalog')
+        return {
+          title: 'Synthetic title',
+          sources: [
+            {
+              ...source,
+              source: 1,
+              sourceKey: 'inactive',
+              name: 'Unavailable',
+              supported: false,
+            },
+            { ...source, source: 2, sourceKey: 'hnm3u8', name: 'Cinema' },
+            source,
+          ],
+        };
+      if (op === 'agePreview') {
+        if (args?.sourceKey === 'hnm3u8')
+          throw new HelperError('encrypted-stream');
+        return { durationMs: 42000 };
+      }
+      throw Error('Unexpected helper request');
+    },
+  );
   const wrapper = mount(ImportPanel, {
     attachTo: document.body,
     props: {
@@ -348,6 +355,12 @@ test('a series import previews the first supported source, then allows editing t
     'First episode · Source Studio',
   );
   await findButton(wrapper, 'Edit video').trigger('click');
+  await wrapper.get('#age-source').setValue('hnm3u8');
+  await flushPromises();
+  expect(wrapper.get('.media-preview').text()).toContain('encrypted');
+  expect(wrapper.find('.import-media').exists()).toBe(false);
+  await wrapper.get('#age-source').setValue('lzm3u8');
+  await flushPromises();
   await wrapper.get('#age-episode').setValue('2');
   await flushPromises();
   await findButton(wrapper, 'Preview and continue').trigger('click');
@@ -368,7 +381,7 @@ test('a series import previews the first supported source, then allows editing t
         media: {
           kind: 'age',
           seriesId: '90000001',
-          sourceKey: 'studio',
+          sourceKey: 'lzm3u8',
           episode: 2,
           durationMs: 42000,
         },

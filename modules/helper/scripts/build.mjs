@@ -14,9 +14,10 @@ const ageTV = await readFile(new URL('age-tv.js', root), 'utf8');
 const sites = await readFile(new URL('age-sites.js', root), 'utf8');
 const launcher = await readFile(new URL('launcher.js', root), 'utf8');
 // Parsing a legacy link must never expand userscript permissions.
-const { site, player, cdn } = agePlayback;
+const { site, player, cdns } = agePlayback;
 const matches = ['detail', 'play'].map((path) => `// @match ${site}/${path}/*`);
-const connections = [site, player, cdn].map((origin) => {
+const origins = new Set([site, player, ...Object.values(cdns).flat()]);
+const connections = [...origins].map((origin) => {
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin)
     throw Error('Expected an HTTPS origin for AGE TV');

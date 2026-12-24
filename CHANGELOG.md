@@ -12,7 +12,7 @@ with date-only release sections. Module versions use [Semantic Versioning](https
 
 ### Changed
 
-- Extend online playback to AGE TV series and episode links. Update the Tampermonkey helper and reload OVS.
+- Extend online playback to AGE TV series and episode links. Choose from five playback sources and preview the episode before confirming it for the room. Encrypted episodes prompt you to choose another source. Update the Tampermonkey helper and reload OVS.
 - Use **Online video** and **Open original page** across sites. Omit site names from watch history and Quick actions.
 
 ## [2026-11-08]

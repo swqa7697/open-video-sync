@@ -18,8 +18,9 @@ Install the current helper from the OVS instance and reload the page. Keep the e
 
 ## AGE TV
 
-The helper resolves series and episode links by stable source key and supports unencrypted MPEG-TS HLS from `lzm3u8`.
-[Link aliases](age-sites.js) grant no network access. Review the site, player and CDN origins separately before rebuilding and reinstalling the helper.
+The helper resolves series and episode links by stable source key. 计算云, 非凡, 暴风, 无尽, and 红牛 use the same HLS parser. The catalog identifies sources that the helper can inspect. Preview checks the selected episode for a complete, unencrypted MPEG-TS playlist. The helper accepts a direct media playlist or a master with one variant. Each playlist can use a different `.m3u8` filename. Encrypted playlists stop before any key or segment request.
+
+The [source configuration](age-sites.js) lists the site, player and exact HTTPS CDN origins for each source. Input aliases grant no network access. Review new origins before adding them to a source. The build generates Tampermonkey permissions from this configuration. Each participant must update the helper, review the permissions and reload OVS.
 
 ## Bilibili videos and bangumi
 

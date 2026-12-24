@@ -28,6 +28,21 @@ export interface AgeSelection {
   episode?: number;
 }
 
+export function initialAgeSource(
+  sources: AgeSource[],
+  selection: AgeSelection,
+): AgeSource | undefined {
+  if (selection.sourceKey)
+    return sources.find((item) => item.sourceKey === selection.sourceKey);
+  if (selection.source)
+    return sources.find((item) => item.source === selection.source);
+  // Keep the original default for series links without changing the site's order.
+  return (
+    sources.find((item) => item.supported && item.sourceKey === 'lzm3u8') ??
+    sources.find((item) => item.supported)
+  );
+}
+
 export const ageDetailURL = (seriesId: string) =>
   `${ageSites.site}/detail/${seriesId}`;
 export const agePlayURL = (seriesId: string, source: number, episode: number) =>
@@ -132,6 +147,8 @@ export function ageError(reason: unknown): Message {
         return message('age.access');
       case 'unsupported-codec':
         return message('age.codec');
+      case 'encrypted-stream':
+        return message('age.encrypted');
       case 'unsupported-stream':
         return message('age.unsupported');
       default:

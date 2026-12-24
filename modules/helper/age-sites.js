@@ -15,8 +15,20 @@ export const ageSites = {
 export const agePlayback = {
   site,
   player: 'https://m3u8.wuzhoupai.com:8443',
-  cdn: 'https://v.lzcdn31.com',
-  source: 'lzm3u8',
+  // Episodes can use different CDNs. Only grant the selected source its own
+  // reviewed HTTPS origins, even when several sources share a player.
+  cdns: {
+    lzm3u8: ['https://v.lzcdn31.com', 'https://v.lzv40.com'],
+    ffm3u8: ['https://vip.ffzy-plays.com', 'https://setup.ffzy-ting.com'],
+    bfzym3u8: ['https://v.fengbao14.com', 'https://v.fengbao15.com'],
+    wjm3u8: [
+      'https://v5.ppqrrs.com',
+      'https://v6.ppqrrs.com',
+      'https://v7.ppqrrs.com',
+      'https://v12.ppqrrs.com',
+    ],
+    hnm3u8: ['https://hn.bfvvs.com'],
+  },
 };
 
 // Parse the raw path to avoid accepting dot segments normalized by URL.
