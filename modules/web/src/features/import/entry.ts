@@ -1,28 +1,46 @@
-import {
-  parseSelection,
-  type BilibiliSelection,
-} from '../../player/bilibili/media';
+import { parseSelection } from '../../player/bilibili/media';
+import type { OnlineSelection } from '../../player/online';
 
 export interface ImportEntry {
-  selection?: BilibiliSelection;
+  selection?: OnlineSelection;
   invalid?: boolean;
 }
 
-function decodeEntry(value: unknown): BilibiliSelection {
+function decodeEntry(value: unknown): OnlineSelection {
   if (typeof value !== 'string' || !value || value.length > 256)
     throw new Error('invalid import');
   const params = new URLSearchParams(value);
   const keys = [...params.keys()];
+  if (params.get('v') !== '1' || new Set(keys).size !== keys.length)
+    throw new Error('invalid import');
+  if (params.get('kind') === 'age') {
+    const seriesId = params.get('seriesId') ?? '';
+    if (!/^[1-9][0-9]{0,14}$/.test(seriesId)) throw new Error('invalid import');
+    if (keys.length === 3) return { kind: 'age', seriesId };
+    const source = params.get('source') ?? '',
+      episode = params.get('episode') ?? '';
+    if (
+      keys.length !== 5 ||
+      ![source, episode].every(
+        (item) => /^[1-9][0-9]{0,4}$/.test(item) && Number(item) <= 10000,
+      )
+    )
+      throw new Error('invalid import');
+    return {
+      kind: 'age',
+      seriesId,
+      source: Number(source),
+      episode: Number(episode),
+    };
+  }
   const identifier = ['bvid', 'episodeId', 'seasonId'].filter((key) =>
     params.has(key),
   );
   const rawPart = params.get('part') ?? '';
   if (
     keys.length !== 3 ||
-    new Set(keys).size !== 3 ||
     identifier.length !== 1 ||
     keys.some((key) => !['v', 'part', ...identifier].includes(key)) ||
-    params.get('v') !== '1' ||
     !/^[1-9][0-9]{0,4}$/.test(rawPart)
   )
     throw new Error('invalid import');

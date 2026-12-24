@@ -549,5 +549,93 @@
       "durationMs": 120000,
       "episodeId": "9000000000011"
     }
+  },
+  {
+    "name": "AGE TV exact source and episode",
+    "contract": "media",
+    "valid": true,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line_1-hd",
+      "episode": 2,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV rejects noncanonical series IDs",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "001",
+      "sourceKey": "line",
+      "episode": 2,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV source cannot be a playback URL",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "https://cdn.invalid/?token=test",
+      "episode": 2,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV requires a one-based episode",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 0,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV excludes the current page host",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 2,
+      "durationMs": 1456789,
+      "host": "example.invalid"
+    }
+  },
+  {
+    "name": "AGE TV history preserves the exact selection and display labels",
+    "contract": "history",
+    "valid": true,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 2,
+      "title": "Synthetic series",
+      "episodeTitle": "第02集"
+    }
+  },
+  {
+    "name": "AGE TV history excludes provider playback data",
+    "contract": "history",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 2,
+      "title": "Synthetic series",
+      "episodeTitle": "第02集",
+      "url": "https://cdn.invalid/?token=test"
+    }
   }
 ]

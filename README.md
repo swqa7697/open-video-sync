@@ -32,7 +32,7 @@ The initial release is in development. OVS supports:
 
 - **Private rooms** with reusable invitation links and codes, without registration.
 - **Synchronized play, pause, seeking, and playback speed**, with optional waiting for everyone.
-- **Local video files and Bilibili videos** with quality selection, episodes, and danmaku.
+- **Local files, Bilibili and AGE TV** with shared episode selection for online videos and quality controls and danmaku on Bilibili.
 - **Host controls** for room settings, invitations, and participants, with separate playback and video selection permissions.
 - **English and Simplified Chinese**, light and dark modes, and browser-local preferences.
 
@@ -64,14 +64,14 @@ OVS_BIND_ADDR=192.168.1.10 OVS_PUBLIC_ORIGIN=http://192.168.1.10:8080 \
 Replace the example address with your server's address. Direct HTTP works without certificates. For HTTPS or deployment over SSH, follow the [deployment guide](deploy/README.md).
 
 > [!IMPORTANT]
-> Choose a stable public URL before sharing invitations or installing the Bilibili helper.
+> Choose a stable public URL before sharing invitations or installing the playback helper.
 
 ---
 
 ## Watch together
 
 1. Open OVS and optionally set a display name. Your browser remembers your anonymous identity.
-2. Select a Bilibili video or local file on the home page, then create a room.
+2. Choose **Online** for a Bilibili or AGE TV link, or **Local file** for a file on your device. Preview the video, then create a room.
 3. Share the invitation link or code. Participants open the link or paste the code on the home page.
 4. Each participant prepares the video. For local playback, everyone selects their own copy of the same file.
 5. Select **Play**. The host chooses whether everyone can control playback, change videos and episodes, and whether to wait for everyone.
@@ -79,7 +79,7 @@ Replace the example address with your server's address. Direct HTTP works withou
 ### Watch history
 
 Open **Watch history** in the home video picker, the room's **Change video**
-dialog, or Quick actions (`/history`). OVS remembers the latest 100 Bilibili videos
+dialog, or Quick actions (`/history`). OVS remembers the latest 100 online videos
 actually watched by your anonymous identity, including the exact episode or part.
 Search titles or identifiers, select a video for preview, then confirm room
 creation or replacement. Room replacement requires video-selection permission.
@@ -88,21 +88,33 @@ Browsing history leaves playback unchanged.
 You can delete entries, clear history, or pause recording. History excludes local
 videos, room details, and playback progress. It survives room closure and server
 restart. Forgetting your identity creates a new identity that cannot access the
-old history. Each video still uses your own Bilibili access when opened again.
+old history. Each video still uses your own access to the platform when opened again.
 
-### Bilibili
+### Online playback
 
-For Bilibili, each participant needs Tampermonkey and the instance-specific **OVS playback helper** offered by OVS. Confirm installation in Tampermonkey, then reload the OVS tab. Each participant uses their own Bilibili access; platform credentials stay in their browser.
+Each participant installs the instance-specific **OVS playback helper** in Tampermonkey. If you already installed **OVS Bilibili**, update the same script from your OVS site, review the additional site permissions and reload OVS. One installation handles both platforms. Each participant uses their own platform access. Credentials stay in the browser. Local files work without the helper.
 
-The updated helper also adds a small **OVS** action beside Bilibili's video controls, including bangumi pages. Helpers installed from multiple OVS sites share one menu with a separate entry for each site. Select a site to import the current video and part or episode. Preview it in OVS, then create a room or select a room where you can change videos and confirm replacing its video for everyone. Replacements start paused at zero. An existing room tab submits the change through its current connection. If no room tab responds, OVS offers to open the room here and take over your playback connection. An unconfirmed result keeps the original request available for checking. Reinstall the helper from each site to enable the entry.
+Paste a link in **Online** or Quick actions. OVS recognizes the platform automatically. You can also use the **OVS** menu on Bilibili video and bangumi pages or AGE TV series and episode pages. Select your OVS site to preview the video, then create a room or confirm replacement in a room where you can change videos. Replacements start paused at zero. An existing room tab submits the change through its current connection. If no room tab responds, OVS offers to open the room here and take over your playback connection. An unconfirmed result keeps the original request available for checking.
+
+#### AGE TV
+
+Paste a series link such as `https://www.agedm.io/detail/<series-id>` or an episode link ending in `/play/<series-id>/<source-number>/<episode>`. A series preview suggests the first supported source and its first episode. An episode link keeps your selection. Review the episode and source before confirming. Use **Change video** to change the source for everyone.
+
+OVS currently supports **计算云** (`lzm3u8`) when the site supplies a clear, complete MPEG-TS HLS playlist on a recognized CDN and your browser can decode the video. Other sources are marked unavailable. A different source can have a different cut or duration, so OVS never switches sources automatically. Use **Open on AGE TV** in the player menu to check the original episode.
+
+OVS reads links from `age.tv`, `agefans.com` and `agedm.com` locally and uses the [current AGE site](https://github.com/agefanscom/website) for lookups. A website address change does not change your OVS server address. The AGE site, player and CDN can move independently. If an address becomes unsupported, check for an OVS update and reinstall the bundled helper.
+
+#### Bilibili
 
 Paste a normal video link or BV identifier, or a bangumi link in the form `https://www.bilibili.com/bangumi/play/ss<season-id>`. Bare `ss<season-id>` (season) and `ep<episode-id>` (episode) identifiers also work; replace the placeholders with the video's decimal IDs. Season links select the first main episode; members with video selection permission can switch through Episodes. OVS preserves the selected episode when members join or reload. Each member needs their own access, including any required login, subscription, purchase, and region eligibility. A restricted or trial-only response leaves that member unready. Install the updated helper for bangumi support.
 
 OVS automatically adjusts buffering and tries available CDN alternatives when delivery is too slow or fails. After upgrading OVS, install the updated helper when prompted, then reload the page.
 
-For videos with multiple episodes, select **Episodes** in the player controls to open the episode menu. The menu marks the current episode and uses the same style as the quality and playback-speed menus. The player button is visible to members with video selection permission. Everyone can browse the sidebar episode list; members without permission cannot select an episode. Selecting another episode starts it automatically from the beginning and respects **Wait for everyone**. If the browser blocks autoplay, select **Enable playback**.
-
 The video menu also offers **Open on Bilibili**, the local danmaku visibility toggle, and **Reload danmaku**. Click the danmaku toggle in the player controls to show or hide comments. Click the separate danmaku settings button, shown as a chat bubble with a gear, to open display preferences. Neither button opens settings on hover or long press.
+
+#### Switching episodes on either platform
+
+For videos with multiple episodes, select **Episodes** in the player controls to open the episode menu. The menu marks the current episode and uses the same style as the quality and playback-speed menus. The player button is visible to members with video selection permission. Everyone can browse the sidebar episode list; members without permission cannot select an episode. Selecting another episode starts it automatically from the beginning and respects **Wait for everyone**. If the browser blocks autoplay, select **Enable playback**.
 
 Use **Quick actions** (Cmd/Ctrl + K) and type `@` to list the current video's episodes. Type `@12` to find item 12 or `@words` to search titles. Numbers match the original episode list, including after filtering. Choose **Switch episode** to enter this mode from the action list. Use Up/Down to select and Enter or a click to switch. Members with video selection permission can switch; everyone can browse. The panel closes after server confirmation and keeps the search and an error if switching fails.
 
@@ -145,6 +157,8 @@ Use **Browser-window fullscreen** in the player controls or press <kbd>S</kbd> t
 | `OVS_DATA_DIR`        | `/data`    | Persistent application data      |
 | `OVS_LOG_LEVEL`       | `info`     | `debug`, `info`, `warn`, `error` |
 | `OVS_TRUSTED_PROXIES` | Empty      | Trusted reverse-proxy CIDRs      |
+
+Older OVS builds cannot read saved AGE TV selections or history. Keep a pre-upgrade backup if you may need to downgrade.
 
 The Compose example supplies `OVS_PUBLIC_ORIGIN=http://127.0.0.1:8080` by default. See the [deployment guide](deploy/README.md) for proxy settings, HTTPS, logs, and updates.
 

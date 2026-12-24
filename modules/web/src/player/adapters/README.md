@@ -9,7 +9,9 @@ A disposed adapter cannot publish readiness or resume a newer player. Browser re
 B0 has validated a separate Tampermonkey-assisted MediaSource prototype with danmaku and independent platform sessions on desktop Chromium and Firefox. See DESIGN §8 for the accepted interfaces and bounds.
 
 `../bilibili/adapter.ts` implements the production Bilibili adapter with the same native observations and room synchronization controls. It owns bounded SIDX/MediaSource delivery, per-player helper channels, request cancellation, source buffers, and danmaku disposal.
-The backend `modules/sync/internal/helper` package keeps provider responses and signed locations in helper memory. The room receives only stable matching metadata. Local volume, mute, and danmaku settings stay outside shared state.
+`../age/adapter.ts` supplies the same controls and observations for AGE TV. It resolves the shared source key against the current catalog. Its HLS loader accepts a finite playlist and numbered segments from the helper. It reports download activity through the same browser-local sampler as Bilibili. The seek preview shows time only.
+
+The backend `modules/sync/internal/helper` package serves the instance-specific script. The browser helper keeps provider responses and signed locations in memory. The room receives only stable matching metadata. Local volume, mute, and danmaku settings stay outside shared state.
 
 The helper exposes actual AVC track quality IDs. Initial loading selects the highest playable tier unless a browser-local quality preference is available. An unavailable preferred tier falls back to the highest playable tier without erasing that preference. Selecting a quality disposes the previous adapter, opens a new player channel, and reports readiness before converging to room playback.
 SIDX direct references use their full 31-bit size. The adapter reads and appends chunks of at most 256 KiB without assembling whole fragments, including references above 64 MiB.

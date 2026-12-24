@@ -1887,7 +1887,7 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
     const roomURL = `${baseURL}/rooms/${room.snapshot.roomId}`;
     await expect(other).toHaveURL(roomURL);
     const setup = other.getByRole('dialog', {
-      name: 'Set up Bilibili playback',
+      name: 'Set up online playback',
       exact: true,
     });
     await expect(setup).toContainText('not detected');

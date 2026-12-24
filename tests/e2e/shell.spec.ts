@@ -601,7 +601,7 @@ test('independent identities manage a private room over direct HTTP', async ({
     expect(await invitationLink(page)).toBe(inviteURL);
     interrupted = false;
     await other
-      .getByRole('dialog', { name: 'Set up Bilibili playback', exact: true })
+      .getByRole('dialog', { name: 'Set up online playback', exact: true })
       .getByRole('button', { name: 'Reload page', exact: true })
       .click();
     await dismissHelper(other);
@@ -1196,9 +1196,7 @@ test('responsive room layouts preserve controls and contrast at enlarged text si
             );
           })
           .toBeLessThanOrEqual(1);
-        await page
-          .getByRole('button', { name: 'Bilibili', exact: true })
-          .click();
+        await page.getByRole('button', { name: 'Online', exact: true }).click();
       }
       await expect(page.locator('.repo-star-count')).toBeVisible();
       expect(

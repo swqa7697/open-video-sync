@@ -10,6 +10,7 @@ import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { defineComponent, h } from 'vue';
 
 import { i18n } from '../../i18n';
+import { HelperBridge } from '../../player/bilibili/bridge';
 import { roomFixture } from '../../test-support/room';
 import { decodeSnapshot, type Snapshot } from '../../transport/api';
 import type { MediaDescriptor } from '../../transport/contracts';
@@ -47,12 +48,12 @@ const json = (value: unknown) =>
   new Response(JSON.stringify(value), {
     headers: { 'Content-Type': 'application/json' },
   });
-const selectBilibili = vi.fn(async () => {});
+const selectOnline = vi.fn(async () => {});
 const picker = defineComponent({
   setup(_, { expose }) {
     expose({
       prepare: async () => ({ media, title: 'Selected video title' }),
-      selectBilibili,
+      selectOnline,
     });
     return () => null;
   },
@@ -163,14 +164,14 @@ async function submitReplacement(wrapper: VueWrapper): Promise<void> {
 test('prefills after identity bootstrap enables the picker without overwriting later edits', async () => {
   const wrapper = panel(async () => ({ status: 'failed' }), undefined, true);
   await flushPromises();
-  expect(selectBilibili).not.toHaveBeenCalled();
+  expect(selectOnline).not.toHaveBeenCalled();
   await wrapper.setProps({ disabled: false });
   await flushPromises();
-  expect(selectBilibili).toHaveBeenCalledWith(initialImport.selection);
+  expect(selectOnline).toHaveBeenCalledWith(initialImport.selection);
   await wrapper.setProps({ disabled: true });
   await wrapper.setProps({ disabled: false });
   await flushPromises();
-  expect(selectBilibili).toHaveBeenCalledTimes(1);
+  expect(selectOnline).toHaveBeenCalledTimes(1);
 });
 
 test.each([false, true])(
@@ -297,5 +298,82 @@ test('new room creation carries the previewed media only after explicit submissi
   await wrapper.get('form').trigger('submit');
   expect(wrapper.findComponent(ImportPanel).emitted('create')).toEqual([
     [{ media, title: 'Friday night' }],
+  ]);
+});
+
+test('a series import previews the first supported source, then allows editing the episode before confirmation', async () => {
+  vi.stubGlobal('fetch', async () => json({ rooms: [], nextCursor: null }));
+  vi.spyOn(HelperBridge.prototype, 'hello').mockResolvedValue();
+  const source = {
+    source: 3,
+    sourceKey: 'studio',
+    name: 'Studio',
+    supported: true,
+    episodes: [
+      { episode: 1, title: 'First episode' },
+      { episode: 2, title: 'Second episode' },
+    ],
+  };
+  vi.spyOn(HelperBridge.prototype, 'call').mockImplementation(async (op) => {
+    if (op === 'ageCatalog')
+      return {
+        title: 'Synthetic title',
+        sources: [
+          {
+            ...source,
+            source: 1,
+            sourceKey: 'inactive',
+            name: 'Unavailable',
+            supported: false,
+          },
+          source,
+        ],
+      };
+    if (op === 'agePreview') return { durationMs: 42000 };
+    throw Error('Unexpected helper request');
+  });
+  const wrapper = mount(ImportPanel, {
+    attachTo: document.body,
+    props: {
+      initialImport: { selection: { kind: 'age', seriesId: '90000001' } },
+      replace: async () => ({ status: 'failed' }),
+      openRoom: async () => ({ status: 'failed' }),
+    },
+    global: { plugins: [createPinia()] },
+  });
+  await flushPromises();
+  await findButton(wrapper, 'Preview and continue').trigger('click');
+  await flushPromises();
+  expect(wrapper.get('.import-media').text()).toContain(
+    'First episode · Source Studio',
+  );
+  await findButton(wrapper, 'Edit video').trigger('click');
+  await wrapper.get('#age-episode').setValue('2');
+  await flushPromises();
+  await findButton(wrapper, 'Preview and continue').trigger('click');
+  await flushPromises();
+  expect(wrapper.emitted('create')).toBeUndefined();
+  expect(wrapper.get('.import-media').text()).toContain(
+    'Second episode · Source Studio',
+  );
+  i18n.global.locale.value = 'zh-CN';
+  await flushPromises();
+  expect(wrapper.get('.import-media').text()).toContain(
+    'Second episode · 播放源 Studio',
+  );
+  await wrapper.get('form').trigger('submit');
+  expect(wrapper.emitted('create')).toEqual([
+    [
+      {
+        media: {
+          kind: 'age',
+          seriesId: '90000001',
+          sourceKey: 'studio',
+          episode: 2,
+          durationMs: 42000,
+        },
+        title: expect.any(String),
+      },
+    ],
   ]);
 });

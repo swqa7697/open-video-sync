@@ -655,6 +655,10 @@ main {
   width: 17px;
   height: 17px;
 }
+.media-picker {
+  container: picker / inline-size;
+  min-width: 0;
+}
 .media-source-row {
   display: flex;
   align-items: center;
@@ -676,6 +680,21 @@ main {
   gap: 5px;
   font-size: 0.78rem;
   white-space: nowrap;
+}
+@container picker (max-width: 23rem) {
+  .history-trigger {
+    width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .history-trigger span {
+    display: none;
+  }
+}
+@container picker (max-width: 18rem) {
+  .source-tabs svg {
+    display: none;
+  }
 }
 .history-back {
   margin-bottom: 10px;
@@ -920,14 +939,56 @@ main {
 .file-drop:focus-within {
   background: var(--hover);
 }
+.online-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: max(32px, 2rem);
+  margin-bottom: 4px;
+}
+.online-label label {
+  margin-bottom: 0;
+}
+.online-label .provider {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+.online-label .detected {
+  color: var(--primary);
+}
+.age-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 6px;
+}
+.age-options select {
+  padding: 0 6px;
+  height: var(--media-info-height);
+  min-height: 0;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+}
 .media-info {
-  --media-info-height: max(32px, 2rem);
+  --media-info-height: max(36px, 2rem);
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: var(--media-info-height);
   margin-top: 4px;
 }
+@media (pointer: coarse) {
+  .age-options select {
+    font-size: max(1rem, 16px);
+  }
+  .media-info {
+    --media-info-height: max(44px, 2rem);
+  }
+}
+.online-label .form-feedback,
 .media-info > .form-feedback {
   flex: 1;
   min-width: 0;

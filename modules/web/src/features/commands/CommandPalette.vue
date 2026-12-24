@@ -12,7 +12,7 @@ import {
 import Icon from '../../components/Icon.vue';
 import { vKeyboardBoundary } from '../../components/overlay-keyboard';
 import { errorMessage, t, translate } from '../../i18n';
-import { sameEpisode, selectionInput } from '../../player/bilibili/media';
+import { episodeKey, sameEpisode, selectionInput } from '../../player/online';
 import {
   searchCommands,
   searchEpisodes,
@@ -121,7 +121,9 @@ const matches = computed<Option[]>(() => {
     id: match.command.id,
     label: match.command.label,
     detail: match.selection
-      ? `${selectionInput(match.selection)} · ${t('player.part', { part: match.selection.part })}`
+      ? 'seriesId' in match.selection
+        ? `${t('media.age')} · ${selectionInput(match.selection)}`
+        : `${selectionInput(match.selection)} · ${t('player.part', { part: match.selection.part })}`
       : match.command.detail,
     icon: match.command.icon,
     shortcut: match.command.shortcut,
@@ -156,13 +158,7 @@ const empty = computed(() => {
     : t('episodes.noResults');
 });
 const playlistKey = computed(
-  () =>
-    props.episodes?.playlist?.episodes
-      .map(
-        (episode) =>
-          `${episode.bvid}:${episode.part}:${episode.episodeId ?? ''}`,
-      )
-      .join('|') ?? '',
+  () => props.episodes?.playlist?.episodes.map(episodeKey).join('|') ?? '',
 );
 watch([() => props.context, playlistKey], ([context], [previous]) => {
   if (

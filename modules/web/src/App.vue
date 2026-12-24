@@ -140,11 +140,11 @@ const commands = computed<QuickCommand[]>(() => [
             group: 'watch' as const,
             icon: 'screen',
             shortcut: '/video',
-            aliases: 'bilibili video link 视频 链接',
+            aliases: 'bilibili age tv video link 视频 链接 动漫',
             disabled: busy.value || !!attempt.value,
             detail: t('commands.videoHint'),
             run: (selection?: VideoSelection) => {
-              void picker.value?.selectBilibili(selection);
+              void picker.value?.selectOnline(selection);
             },
           },
           {
@@ -398,7 +398,7 @@ async function replaceImported(
   snapshot: Snapshot,
   media: MediaDescriptor,
 ): Promise<ImportOutcome> {
-  if (media.kind !== 'bilibili') return { status: 'failed' };
+  if (media.kind === 'local') return { status: 'failed' };
   const signature = JSON.stringify({ snapshot, media });
   if (!importAttempt || importAttempt.signature !== signature) {
     const target = await importClient.discover(
@@ -444,7 +444,7 @@ async function openImported(
   snapshot: Snapshot,
   media: MediaDescriptor,
 ): Promise<ImportOutcome> {
-  if (media.kind !== 'bilibili') return { status: 'failed' };
+  if (media.kind === 'local') return { status: 'failed' };
   const latest = decodeSnapshot(await api(`/rooms/${snapshot.roomId}`));
   if (controller.signal.aborted || !importEntry.value || room.value)
     return { status: 'failed' };
@@ -658,7 +658,7 @@ function connectionChanged(connected: boolean): void {
   if (!connected || !pending || !player.value) return;
   openImport = undefined;
   const media = pending.media;
-  if (media.kind !== 'bilibili') return;
+  if (media.kind === 'local') return;
   void nextTick(async () =>
     player.value?.importMedia({
       requestId: requestKey(),
@@ -749,7 +749,7 @@ async function selectHistory(video: HistoryVideo): Promise<void> {
     return;
   if (roomId) await player.value?.selectHistory(video);
   else {
-    await picker.value?.selectBilibili(video);
+    await picker.value?.selectOnline(video);
     await picker.value?.prepare();
   }
 }
@@ -1110,7 +1110,9 @@ onUnmounted(() => {
       @close="historyOpen = false"
     >
       <HistoryPanel
-        :current="room?.media?.kind === 'bilibili' ? room.media : undefined"
+        :current="
+          room?.media && room.media.kind !== 'local' ? room.media : undefined
+        "
         :can-select="room ? !!player?.canReplace : !busy && !attempt"
         @select="selectHistory"
         @current="historyOpen = false"

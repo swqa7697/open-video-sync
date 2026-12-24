@@ -5,7 +5,7 @@ import FormFeedback from '../../components/FormFeedback.vue';
 import Icon from '../../components/Icon.vue';
 import Modal from '../../components/Modal.vue';
 import { message, t, translate, type Message } from '../../i18n';
-import type { Episode, Playlist } from '../../player/bilibili/media';
+import type { Episode, Playlist } from '../../player/online';
 import type { Invitation, Snapshot } from '../../transport/api';
 import type { RoomSettings } from '../../transport/contracts';
 import type { QuickCommand } from '../commands/search';

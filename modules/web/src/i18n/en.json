@@ -2,7 +2,7 @@
   "import": {
     "title": "Watch this video in OVS",
     "hint": "Preview the video, then create a room or replace a video where you have permission.",
-    "invalid": "This import link is invalid. Paste a normal Bilibili link to continue.",
+    "invalid": "This import link is invalid. Paste a Bilibili or AGE TV link to continue.",
     "video": "Your video",
     "edit": "Edit video",
     "continue": "Preview and continue",
@@ -37,7 +37,7 @@
     "stale": "The room changed. Refresh its details and confirm the replacement again.",
     "failed": "The video was not replaced. Refresh the room details to try again.",
     "refreshRoom": "Refresh room details",
-    "bilibiliOnly": "Select a Bilibili video to continue."
+    "onlineOnly": "Select an online video to continue."
   },
   "commands": {
     "title": "Quick actions",
@@ -45,13 +45,13 @@
     "search": "Search actions, {'@'} episodes, or paste a video link",
     "placeholder": "Search actions, {'@'} episodes, or paste a video link…",
     "hint": "/ for commands · {'@'} for episodes · $ for a video link",
-    "videoHint": "$ identifier or a Bilibili link · Review before applying",
-    "noResults": "No matching actions. Try /video, /language, or a Bilibili link.",
+    "videoHint": "$ identifier, Bilibili or AGE TV link · Review before applying",
+    "noResults": "No matching actions. Try /video, /language, or a Bilibili or AGE TV link.",
     "keyboard": "↑ ↓ Navigate · Enter Run",
     "watch": "Video & playback",
     "room": "Room",
     "app": "Your preferences",
-    "selectVideo": "Select a Bilibili video",
+    "selectVideo": "Select an online video",
     "roomSettings": "Room preferences",
     "seek": "Jump to the seek control",
     "hideDanmaku": "Hide danmaku locally"
@@ -106,7 +106,7 @@
       "welcome": "Welcome to OVS",
       "rooms": "Choose a video or join a room",
       "local": "Local videos, no uploads",
-      "sources": "Bilibili links and local videos",
+      "sources": "Bilibili, AGE TV and local videos",
       "invitation": "Join a room with an invitation"
     },
     "heroHint": "Create a room with a video, or join with an invitation.",
@@ -211,8 +211,8 @@
     "keyboard": "↑ ↓ Navigate · Enter Switch for everyone",
     "browseKeyboard": "↑ ↓ Browse · Video selection permission required",
     "noRoom": "Join a room to browse its episodes.",
-    "noMedia": "Select a Bilibili video to browse its episodes.",
-    "localOnly": "Episode lists are available for Bilibili videos.",
+    "noMedia": "Select an online video to browse its episodes.",
+    "localOnly": "Episode lists are available for Bilibili and AGE TV videos.",
     "noList": "This video has no available episode list.",
     "noNumber": "No item {number}. This list has {count} items.",
     "noResults": "No matching episodes. Try a title keyword or list number.",
@@ -270,14 +270,17 @@
     "saved": "Your language preference is saved in this browser."
   },
   "media": {
+    "online": "Online",
+    "age": "AGE TV",
+    "sourceName": "Source",
     "bilibili": "Bilibili",
     "bilibiliLabel": "BILIBILI",
     "source": "Video source",
     "url": "Video URL or identifier",
-    "urlPlaceholder": "Paste a Bilibili link or identifier",
+    "urlPlaceholder": "Link or BV/SS/EP",
     "checking": "Checking…",
     "preview": "Preview video",
-    "previewHint": "Preview to check the title and video parts.",
+    "previewHint": "Preview title and episodes.",
     "part": "Part",
     "partTotal": "of {count}",
     "bringVideo": "Bring your own video",
@@ -287,9 +290,9 @@
     "selectFirst": "Select a supported video file first.",
     "summary": "{name} · {seconds} seconds",
     "prepareFailed": "This video could not be prepared.",
-    "validSelection": "Enter a Bilibili video or bangumi URL, or an identifier, and a valid part.",
-    "validURL": "Enter a Bilibili video or bangumi URL, or an identifier.",
-    "noShortLinks": "Open the video on Bilibili and copy its canonical video URL. Short links cannot be expanded here.",
+    "validSelection": "Enter a Bilibili or AGE TV link, or a valid Bilibili identifier and part.",
+    "validURL": "Enter a Bilibili or AGE TV link, or a BV, SS or EP identifier.",
+    "noShortLinks": "Use a full Bilibili or AGE TV link. Short links cannot be expanded here.",
     "canonicalURL": "Open the video on Bilibili and copy its canonical video URL.",
     "validPart": "Enter a valid Bilibili part."
   },
@@ -305,8 +308,8 @@
     "install": "Install OVS helper",
     "label": "Playback helper",
     "refresh": "Refresh application",
-    "setup": "Set up Bilibili playback",
-    "instructions": "Install the helper in Tampermonkey, then reload this OVS page to activate the script.",
+    "setup": "Set up online playback",
+    "instructions": "Install the OVS helper in Tampermonkey. Review the site permissions for Bilibili and AGE TV, then reload this page.",
     "version": "Installed {installed} · Required {required}",
     "installHint": "Confirm replacement when updating an existing helper. Return here and refresh OVS if needed. Local files work without the helper.",
     "later": "Later",
@@ -363,7 +366,7 @@
     "differentVideo": "A different video",
     "mismatchHint": "This file does not match the room video. Choose a matching file.",
     "connectHelper": "Connect your playback helper",
-    "helperHint": "Set up the OVS helper to load this video automatically.",
+    "helperHint": "Set up the OVS helper for Bilibili and AGE TV, then reload this page.",
     "again": "One more time?",
     "replay": "Replay",
     "selectMatching": "Select matching local video",
@@ -444,7 +447,8 @@
     "shortcutWindowFullscreen": "Enter or exit browser-window fullscreen",
     "shortcutClose": "Close an overlay, then exit fullscreen",
     "shortcutQuickActions": "Open Quick actions",
-    "shortcutContextMenu": "Open player menu"
+    "shortcutContextMenu": "Open player menu",
+    "openAge": "Open on AGE TV"
   },
   "local": {
     "matchTimeout": "Local matching timed out. Select the file again.",
@@ -520,7 +524,7 @@
     "refresh": "Refresh history",
     "clear": "Clear history",
     "clearConfirm": "Clear all videos from your watch history?",
-    "search": "Search titles, BV or EP identifiers…",
+    "search": "Search titles, providers or IDs…",
     "loading": "Loading watch history…",
     "noResults": "No matching videos.",
     "empty": "Videos you watch in OVS will appear here. Local files are excluded.",
@@ -534,6 +538,24 @@
     "back": "Back to video selection",
     "copy": "Copy video link",
     "copied": "Video link copied.",
-    "selectLink": "Link selected. Copy it with your browser."
+    "selectLink": "Link selected. Copy it with your browser.",
+    "resolving": "Looking up the original episode…",
+    "openLink": "Open episode"
+  },
+  "age": {
+    "codec": "This browser cannot play the AGE TV video format. Try another browser.",
+    "validLink": "Paste an AGE TV series or episode link.",
+    "unsupported": "This AGE TV source is unsupported. Choose another source for everyone.",
+    "update": "This AGE TV address is unsupported. Check for an OVS helper update.",
+    "failed": "AGE TV could not load. Check the network and helper permissions, or try another source.",
+    "access": "AGE TV denied access. Check this episode in your browser or try another source.",
+    "changed": "The AGE TV episode or source is unavailable. Select an episode and source again.",
+    "helper": "Install or update the OVS helper, then reload this page.",
+    "episode": "Episode",
+    "episodeNumber": "Episode {episode}",
+    "unavailable": "Unavailable",
+    "chooseEpisode": "Choose an episode",
+    "noSource": "No supported source is available for this series. Check for an OVS helper update.",
+    "chooseSource": "Choose a source"
   }
 }

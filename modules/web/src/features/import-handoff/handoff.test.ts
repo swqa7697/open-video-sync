@@ -92,6 +92,16 @@ test('a changed room or disconnected owner rejects an old selection before execu
   handoff({ room: () => current, execute });
   const client = handoff();
   const destination = (await client.discover(room.roomId))!;
+  const age = {
+    kind: 'age' as const,
+    seriesId: '90000001',
+    sourceKey: 'synthetic',
+    episode: 4,
+    durationMs: 10000,
+  };
+  expect(await client.submit(destination, age)).toEqual({ status: 'accepted' });
+  expect(execute).toHaveBeenCalledWith(expect.objectContaining({ media: age }));
+  execute.mockClear();
   current = { ...room, mediaGeneration: 2, expectedRevision: 3 };
   expect(await client.submit(destination, media)).toEqual({ status: 'stale' });
   current = undefined;
