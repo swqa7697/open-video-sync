@@ -62,6 +62,7 @@ import {
 } from './transport/api';
 import {
   decodeRoomSettings,
+  isPlatformMedia,
   type MediaDescriptor,
   type RoomSettings,
 } from './transport/contracts';
@@ -1110,9 +1111,7 @@ onUnmounted(() => {
       @close="historyOpen = false"
     >
       <HistoryPanel
-        :current="
-          room?.media && room.media.kind !== 'local' ? room.media : undefined
-        "
+        :current="isPlatformMedia(room?.media) ? room.media : undefined"
         :can-select="room ? !!player?.canReplace : !busy && !attempt"
         @select="selectHistory"
         @current="historyOpen = false"

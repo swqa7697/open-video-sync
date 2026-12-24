@@ -49,7 +49,11 @@ import {
   SyncController,
 } from '../../sync/controller';
 import { APIError, request, type Snapshot } from '../../transport/api';
-import { playbackRates, type MediaDescriptor } from '../../transport/contracts';
+import {
+  isPlatformMedia,
+  playbackRates,
+  type MediaDescriptor,
+} from '../../transport/contracts';
 import type { HistoryVideo } from '../../transport/history';
 import type {
   Readiness,
@@ -277,15 +281,10 @@ async function readStatistics(): Promise<StatisticsSnapshot | undefined> {
     : undefined;
 }
 const ageInfo = shallowRef<AgeAdapter['mediaInfo']>();
-function online(
-  media: MediaDescriptor | null,
-): media is Exclude<MediaDescriptor, { kind: 'local' }> {
-  return !!media && media.kind !== 'local';
-}
 const contextItems = computed<PlayerMenuItem[]>(() => {
   const media = current.value.media;
   return [
-    ...(online(media)
+    ...(isPlatformMedia(media)
       ? [
           {
             id: 'original',
@@ -325,7 +324,7 @@ const contextItems = computed<PlayerMenuItem[]>(() => {
       id: 'shortcuts',
       label: t('player.keyboardHelp'),
       icon: 'screen',
-      separator: online(media),
+      separator: isPlatformMedia(media),
     },
     {
       id: 'statistics',
@@ -415,6 +414,7 @@ const displayTitle = computed(() => {
   const media = current.value.media;
   if (media?.kind === 'local')
     return media.label || t('common.watchingTogether');
+  if (media?.kind === 'direct') return new URL(media.url).hostname;
   if (media?.kind === 'age') {
     const info = ageInfo.value;
     return info
@@ -551,7 +551,7 @@ watch(
   () => current.value.media,
   (media) => {
     if (
-      !online(media) ||
+      !isPlatformMedia(media) ||
       !playlist.value?.episodes.some((episode) => sameEpisode(media, episode))
     )
       playlist.value = undefined;
@@ -722,7 +722,7 @@ const transport = new RoomSocket(
         snapshot.epoch !== current.value.epoch ||
         (snapshot.mediaGeneration !== current.value.mediaGeneration &&
           !(
-            online(incoming) &&
+            isPlatformMedia(incoming) &&
             selectedEpisode &&
             sameEpisode(incoming, selectedEpisode)
           ))
@@ -1288,7 +1288,7 @@ async function autoLoad(): Promise<void> {
   const key = `${current.value.epoch}:${current.value.mediaGeneration}:${props.helperGeneration ?? 0}`;
   if (autoAttempt === key) return;
   autoAttempt = key;
-  if (online(selected)) await chooseOnline(selected);
+  if (isPlatformMedia(selected)) await chooseOnline(selected);
   else if (handoff) {
     const file = handoff;
     handoff = undefined;
@@ -1298,7 +1298,7 @@ async function autoLoad(): Promise<void> {
 watch(
   () => props.helperGeneration,
   () => {
-    if (online(current.value.media) && !matched.value) {
+    if (isPlatformMedia(current.value.media) && !matched.value) {
       autoAttempt = '';
       void autoLoad();
     }
@@ -1316,7 +1316,8 @@ async function replaceMedia(): Promise<void> {
   replaceOpen.value = false;
   if (selected.media.kind === 'local' && selected.file)
     await loadLocal(selected.file, selected.media, true);
-  else if (online(selected.media)) await chooseOnline(selected.media, true);
+  else if (isPlatformMedia(selected.media))
+    await chooseOnline(selected.media, true);
 }
 async function selectEpisode(episode: Episode): Promise<void> {
   if (
@@ -1325,7 +1326,7 @@ async function selectEpisode(episode: Episode): Promise<void> {
   )
     return;
   const media = current.value.media;
-  if (online(media) && sameEpisode(media, episode)) return;
+  if (isPlatformMedia(media) && sameEpisode(media, episode)) return;
   const attempt = { episode, phase: 'loading' as const };
   episodeSelection.value = attempt;
   await chooseOnline(episode, true, undefined, true);
@@ -1357,7 +1358,7 @@ async function openMedia(selection?: VideoSelection): Promise<void> {
 }
 async function selectHistory(selection: HistoryVideo): Promise<void> {
   if (
-    online(current.value.media) &&
+    isPlatformMedia(current.value.media) &&
     sameEpisode(current.value.media, selection)
   )
     return;
@@ -1516,7 +1517,9 @@ const episodeActions = computed<EpisodeActions>(() => {
   const media = current.value.media;
   return {
     playlist: playlist.value,
-    current: online(media) ? { ...media, title: videoTitle.value } : undefined,
+    current: isPlatformMedia(media)
+      ? { ...media, title: videoTitle.value }
+      : undefined,
     canSelect: canReplace.value,
     note: mediaNote.value || t('episodes.hostHint'),
     unavailable: !media
@@ -1787,7 +1790,7 @@ async function sample(): Promise<void> {
   const media = snapshot.media;
   const watchedSelection = `${snapshot.epoch}:${snapshot.mediaGeneration}`;
   if (
-    online(media) &&
+    isPlatformMedia(media) &&
     matched &&
     snapshot.playback.phase === 'playing' &&
     active.value &&
@@ -2032,7 +2035,10 @@ onUnmounted(() => {
           <p>{{ translate(error) }}</p>
           <button v-if="errorReload" @click="reload">
             {{ t('common.reload') }}</button
-          ><button v-else-if="online(current.media)" @click="retryMedia">
+          ><button
+            v-else-if="isPlatformMedia(current.media)"
+            @click="retryMedia"
+          >
             {{ t('player.retryVideo') }}</button
           ><button v-else type="button" class="file-button" @click="chooseFile">
             {{ t('common.chooseAnother') }}
@@ -2094,7 +2100,7 @@ onUnmounted(() => {
           />
         </div>
         <div
-          v-else-if="!descriptor && online(current.media)"
+          v-else-if="!descriptor && isPlatformMedia(current.media)"
           class="player-state"
         >
           <Icon name="screen" :size="36" />
@@ -2336,7 +2342,7 @@ onUnmounted(() => {
               <PlayerChoiceMenu
                 v-if="
                   mediaPermitted &&
-                  online(current.media) &&
+                  isPlatformMedia(current.media) &&
                   playlist &&
                   playlist.episodes.length > 1
                 "
@@ -2350,7 +2356,7 @@ onUnmounted(() => {
                 :value="
                   playlist.episodes.findIndex(
                     (episode) =>
-                      online(current.media) &&
+                      isPlatformMedia(current.media) &&
                       sameEpisode(current.media, episode),
                   )
                 "
@@ -2360,7 +2366,7 @@ onUnmounted(() => {
                     label: `${index + 1}. ${episode.title}`,
                     disabled:
                       !canReplace ||
-                      (online(current.media) &&
+                      (isPlatformMedia(current.media) &&
                         sameEpisode(current.media, episode)),
                   }))
                 "

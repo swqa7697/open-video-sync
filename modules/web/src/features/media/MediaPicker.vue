@@ -30,7 +30,11 @@ import {
   selectionInput,
   type OnlineSelection,
 } from '../../player/online';
-import { decodeMedia, type MediaDescriptor } from '../../transport/contracts';
+import {
+  decodeMedia,
+  isPlatformMedia,
+  type MediaDescriptor,
+} from '../../transport/contracts';
 import type { HistoryVideo } from '../../transport/history';
 import HistoryPanel from '../history/HistoryPanel.vue';
 
@@ -324,11 +328,7 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
         {{ t('history.back') }}
       </button>
       <HistoryPanel
-        :current="
-          currentMedia && currentMedia.kind !== 'local'
-            ? currentMedia
-            : undefined
-        "
+        :current="isPlatformMedia(currentMedia) ? currentMedia : undefined"
         @select="selectHistorical"
         @current="emit('current')"
       />

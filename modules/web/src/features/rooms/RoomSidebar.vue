@@ -10,6 +10,7 @@ import {
   type Playlist,
 } from '../../player/online';
 import type { Snapshot } from '../../transport/api';
+import { isPlatformMedia } from '../../transport/contracts';
 import { settingsSummary } from '../status-text';
 import MembersPanel from './MembersPanel.vue';
 
@@ -54,9 +55,7 @@ function keydown(event: KeyboardEvent): void {
 }
 function current(episode: Episode): boolean {
   return (
-    !!props.room.media &&
-    props.room.media.kind !== 'local' &&
-    sameEpisode(props.room.media, episode)
+    isPlatformMedia(props.room.media) && sameEpisode(props.room.media, episode)
   );
 }
 function showMembers(): void {

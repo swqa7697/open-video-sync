@@ -18,9 +18,10 @@ Durations range from 1 ms to seven days. Local file sizes range from 1 byte to 1
 `RoomSettings` is exactly `{everyoneCanControl:boolean, everyoneCanSelectMedia:boolean, waitForAll:boolean}`.
 Defaults are `false`, `false`, and `true`. Reject missing, unknown, or non-Boolean settings fields. `everyoneCanControl` governs playback; `everyoneCanSelectMedia` independently governs video and episode replacement. False restricts that action to the host; true allows all current members. The host always retains both permissions and exclusively manages room settings.
 
-`MediaDescriptor` accepts exactly one of these shapes. Resolve online links to a specific episode or part in the participant's browser. Exclude website and CDN hosts, URLs, files, paths, cookies, handles, and raw provider responses.
+`MediaDescriptor` accepts exactly one of these shapes. Resolve platform links to a specific episode or part in the participant's browser. Exclude files, local paths, cookies, handles, and raw provider responses. Only the direct variant carries a URL.
 
 - Local files use `{kind:"local",fingerprintVersion:1,digest,sizeBytes,durationMs,label?}`.
+- Direct videos use `{kind:"direct",url,durationMs}`. Require an absolute HTTP or HTTPS URL with a host, at most 8192 UTF-8 bytes, and no user information, whitespace, control characters or backslashes. Preserve the entire string including query order, escaping and fragment. The URL may grant access. Store it with the selected media and include it in member snapshots and command identity. Exclude it from personal history, errors and logs.
 - Bilibili videos use `{kind:"bilibili",bvid,cid,part,durationMs,episodeId?}`. Bangumi includes `episodeId`, a positive decimal string of at most 15 digits without leading zeros, and uses `part:1`.
 - AGE TV episodes use `{kind:"age",seriesId,sourceKey,episode,durationMs}`. The series ID is a positive decimal string of at most 15 digits without leading zeros. The stable source key matches `^[a-z][a-z0-9_-]{0,31}$`. The episode is the integer path index from 1 through 10000 within that source. Each browser looks up the current source number from the key.
 

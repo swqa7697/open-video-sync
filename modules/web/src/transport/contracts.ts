@@ -32,6 +32,11 @@ export type OnlineIdentity =
       episode: number;
     };
 
+export interface DirectSelection {
+  kind: 'direct';
+  url: string;
+}
+
 export type MediaDescriptor =
   | {
       kind: 'local';
@@ -41,7 +46,14 @@ export type MediaDescriptor =
       durationMs: number;
       label?: string;
     }
+  | (DirectSelection & { durationMs: number })
   | (OnlineIdentity & { durationMs: number });
+
+export function isPlatformMedia(
+  media: MediaDescriptor | null | undefined,
+): media is Extract<MediaDescriptor, { kind: 'bilibili' | 'age' }> {
+  return media?.kind === 'bilibili' || media?.kind === 'age';
+}
 
 export type AgeMedia = Extract<MediaDescriptor, { kind: 'age' }>;
 
@@ -156,11 +168,33 @@ export function decodeRoomSettings(value: unknown): RoomSettings {
   return settings;
 }
 
+export const maxDirectURLBytes = 8192;
+
+// Keep the exact signed text on the wire. URL is for validation and display only.
+export function parseDirectURL(value: unknown): URL {
+  const raw = boundedText(value, maxDirectURLBytes, maxDirectURLBytes);
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(raw)?.[1];
+  if (
+    !authority ||
+    authority.includes('@') ||
+    /[\s\\]/u.test(raw) ||
+    !URL.canParse(raw)
+  )
+    return invalid();
+  return new URL(raw);
+}
+
 // Input is a decoded JSON value. HTTP/WS transport owns raw message limits.
 // Outbound serializers must use this returned allowlist rather than input objects.
 export function decodeMedia(value: unknown): MediaDescriptor {
   const input = object(value);
   const durationMs = integer(input.durationMs, 1, maxDurationMs);
+  if (input.kind === 'direct') {
+    shape(input, ['kind', 'url', 'durationMs']);
+    if (typeof input.url !== 'string') return invalid();
+    parseDirectURL(input.url);
+    return { kind: 'direct', url: input.url, durationMs };
+  }
   if (input.kind === 'local') {
     const fields = [
       'kind',
@@ -191,7 +225,7 @@ export function decodeMedia(value: unknown): MediaDescriptor {
   return { ...decodeOnlineIdentity(selection), durationMs };
 }
 
-// Room media and personal history carry the same exact online identifiers.
+// Only platform identifiers can enter personal history.
 export function decodeOnlineIdentity(value: unknown): OnlineIdentity {
   const input = object(value);
   if (input.kind === 'age') {

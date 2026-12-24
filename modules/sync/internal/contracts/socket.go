@@ -192,6 +192,8 @@ func CommandDigest(f ClientFrame) string {
 		switch m.Kind {
 		case "local":
 			d = []any{m.Kind, m.FingerprintVersion, m.Digest, m.SizeBytes, m.DurationMs, m.Label}
+		case "direct":
+			d = []any{m.Kind, m.URL, m.DurationMs}
 		case "age":
 			d = []any{m.Kind, m.SeriesID, m.SourceKey, m.Episode, m.DurationMs}
 		case "bilibili":

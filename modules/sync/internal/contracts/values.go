@@ -2,7 +2,9 @@ package contracts
 
 import (
 	"encoding/json"
+	"net/url"
 	"regexp"
+	"strconv"
 	"unicode"
 	"unicode/utf8"
 )
@@ -36,8 +38,8 @@ type RoomSettings struct {
 	WaitForAll             bool `json:"waitForAll"`
 }
 
-// MediaDescriptor contains only allowlisted matching metadata. Kind determines
-// which fields are present; DecodeMedia rejects fields from other variants.
+// MediaDescriptor describes a room selection. Only a direct selection includes
+// the full user-shared URL, which may be signed. Never log this descriptor.
 // A label is optional and user-entered, never derived from a local filename.
 type MediaDescriptor struct {
 	Kind               string `json:"kind"`
@@ -53,6 +55,7 @@ type MediaDescriptor struct {
 	SeriesID           string `json:"seriesId,omitempty"`
 	SourceKey          string `json:"sourceKey,omitempty"`
 	Episode            int64  `json:"episode,omitempty"`
+	URL                string `json:"url,omitempty"`
 }
 
 // DecodeProfilePatch validates an exact profile mutation body.
@@ -117,6 +120,12 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 			return MediaDescriptor{}, ErrInvalidInput
 		}
 		media.FingerprintVersion, media.SizeBytes, media.Digest = version, size, digest
+	case "direct":
+		raw, _ := object["url"].(string)
+		if !shape(object, "kind", "url", "durationMs") || !validDirectURL(raw) {
+			return MediaDescriptor{}, ErrInvalidInput
+		}
+		media.URL = raw
 	case "bilibili":
 		fields := []string{"kind", "bvid", "cid", "part", "durationMs"}
 		if episode, exists := object["episodeId"]; exists {
@@ -144,6 +153,28 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 		return MediaDescriptor{}, ErrInvalidInput
 	}
 	return media, nil
+}
+
+// Validate syntax only. Each browser fetches the original URL, including the
+// exact query string and escaping supplied by the signer.
+func validDirectURL(raw string) bool {
+	if len(raw) > 8192 {
+		return false
+	}
+	for _, r := range raw {
+		if r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		_, err = strconv.ParseUint(port, 10, 16)
+		return err == nil
+	}
+	return true
 }
 
 // The episode is a one-based index within a specific AGE TV source.
