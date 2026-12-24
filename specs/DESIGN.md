@@ -23,7 +23,7 @@ Do not add backup/restore commands, post-restore invalidation, online backup, au
 Browser-local statistics may be viewed or explicitly exported by the participant. Never upload these snapshots or add them to persistent stores.
 Do not expose synchronization thresholds, late-join modes, per-member waiting exclusions, or retention tuning.
 Invitation expiry, periodic playback checkpoints, and durable playback-command receipts are outside the product scope.
-YouTube and alternative transports are outside first-release work. Keep WebSocket without a separate transport research gate.
+Alternative transports are outside first-release work. Keep WebSocket without a separate transport research gate.
 
 ## 2. Architecture and ownership
 
