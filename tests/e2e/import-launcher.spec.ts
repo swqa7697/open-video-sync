@@ -1,6 +1,6 @@
 import { expect, test } from '../../modules/web/playwright-fixtures';
 
-test('instance helpers share a Bilibili launcher and import the current video', async ({
+test('instance helpers share a launcher and import the current Bilibili or AGE TV video', async ({
   page,
   context,
   baseURL,
@@ -32,7 +32,12 @@ test('instance helpers share a Bilibili launcher and import the current video', 
     }),
   );
   await page.addInitScript(() => {
-    if (location.origin !== 'https://www.bilibili.com') return;
+    if (
+      !['https://www.bilibili.com', 'https://www.agedm.io'].includes(
+        location.origin,
+      )
+    )
+      return;
     document.addEventListener('DOMContentLoaded', () => {
       document.documentElement.dataset.launcherRequests = '0';
       document.documentElement.dataset.launcherReplies = '0';
@@ -52,11 +57,11 @@ test('instance helpers share a Bilibili launcher and import the current video', 
   for (const code of [script, script.replaceAll(origin, otherOrigin), script]) {
     await page.addInitScript({
       content: `(() => {
-        if (location.origin !== 'https://www.bilibili.com') return;
+        if (!['https://www.bilibili.com','https://www.agedm.io'].includes(location.origin)) return;
         const unsafeWindow = window;
         const GM_xmlhttpRequest = () => {
           document.documentElement.dataset.launcherRequests = '1';
-          throw Error('Bilibili launcher must not invoke helper network privileges.');
+          throw Error('Platform launcher must not invoke helper network privileges.');
         };
         ${code}
       })();`,
@@ -217,5 +222,35 @@ test('instance helpers share a Bilibili launcher and import the current video', 
   await expect(siteMenu).not.toBeVisible();
   await expect(page.getByRole('banner')).toBeVisible();
   await expect(page.getByRole('banner')).toHaveText('bilibili');
+  await context.route('https://www.agedm.io/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><title>Synthetic AGE TV</title><main>Series</main>',
+    }),
+  );
+  await page.goto('https://www.agedm.io/detail/9000000000001');
+  const ageLauncher = page.locator('body > #ovs-age-launcher-v1');
+  await ageLauncher.locator('summary').click();
+  await expect(ageLauncher.locator('a')).toHaveCount(2);
+  const ageDestination = ageLauncher.locator(`a[data-ovs-origin="${origin}"]`);
+  await expect(ageDestination).toHaveAttribute(
+    'href',
+    `${origin}/import#v=1&kind=age&seriesId=9000000000001`,
+  );
+  await page.evaluate(() =>
+    history.replaceState(null, '', '/play/9000000000001/6/2?token=SYNTHETIC'),
+  );
+  const popup = context.waitForEvent('page');
+  await ageDestination.click();
+  const imported = await popup;
+  await expect(imported).toHaveURL(`${origin}/import`);
+  await expect(imported.locator('#bilibili-url')).toHaveValue(
+    'https://www.agedm.io/play/9000000000001/6/2',
+  );
+  await imported.close();
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-launcher-requests',
+    '0',
+  );
   expect(errors).toEqual([]);
 });
