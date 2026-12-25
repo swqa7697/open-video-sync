@@ -5,6 +5,11 @@ import { clearImport, consumeImport } from './entry';
 afterEach(() => history.replaceState(null, '', '/'));
 
 test.each([
+  ['v=1&kind=age&seriesId=90000001', { kind: 'age', seriesId: '90000001' }],
+  [
+    'v=1&kind=age&seriesId=90000001&source=3&episode=8',
+    { kind: 'age', seriesId: '90000001', source: 3, episode: 8 },
+  ],
   ['v=1&bvid=BV1TESTaaaaa&part=2', { bvid: 'BV1TESTaaaaa', part: 2 }],
   [
     'v=1&episodeId=9000000000011&part=1',
@@ -24,6 +29,11 @@ test.each([
 );
 
 test.each([
+  'v=1&kind=age&seriesId=01',
+  'v=1&kind=age&seriesId=1&source=1',
+  'v=1&kind=age&seriesId=1&source=2&episode=10001',
+  'v=1&kind=age&seriesId=1&source=1&episode=1&source=2',
+  'v=1&kind=age&seriesId=1&source=1&episode=1&url=secret',
   'v=2&bvid=BV1TESTaaaaa&part=1',
   'v=1&bvid=BV1TESTaaaaa&part=1&part=2',
   'v=1&bvid=BV1TESTaaaaa',

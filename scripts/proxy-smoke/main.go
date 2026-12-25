@@ -198,23 +198,19 @@ func writeConfig(directory, network string) error {
 }
 
 func caddyRoots(ctx context.Context, caddy string) (*x509.CertPool, error) {
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		root, err := smoke.Docker(ctx, "exec", caddy, "cat", "/data/caddy/pki/authorities/local/root.crt")
-		if err == nil {
-			pool := x509.NewCertPool()
-			if !pool.AppendCertsFromPEM([]byte(root)) {
-				return nil, errors.New("Caddy local root is not a PEM certificate")
-			}
-			return pool, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, err
-		}
-		if err := pause(ctx, 250*time.Millisecond); err != nil {
-			return nil, err
-		}
+	var root string
+	if err := smoke.WaitFor(ctx, 15*time.Second, func(ctx context.Context) error {
+		var err error
+		root, err = smoke.Docker(ctx, "exec", caddy, "cat", "/data/caddy/pki/authorities/local/root.crt")
+		return err
+	}); err != nil {
+		return nil, err
 	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM([]byte(root)) {
+		return nil, errors.New("Caddy local root is not a PEM certificate")
+	}
+	return pool, nil
 }
 
 func get(ctx context.Context, client *http.Client, path string) (int, string, error) {
@@ -232,21 +228,15 @@ func get(ctx context.Context, client *http.Client, path string) (int, string, er
 }
 
 func waitReady(ctx context.Context, client *http.Client) error {
-	deadline := time.Now().Add(30 * time.Second)
-	for {
+	return smoke.WaitFor(ctx, 30*time.Second, func(ctx context.Context) error {
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
 		code, _, err := get(attempt, client, "/health/ready")
-		cancel()
-		if err == nil && code == http.StatusNoContent {
-			return nil
-		}
-		if time.Now().After(deadline) {
+		if err != nil || code != http.StatusNoContent {
 			return fmt.Errorf("HTTPS readiness through Caddy: code=%d: %v", code, err)
 		}
-		if err := pause(ctx, 250*time.Millisecond); err != nil {
-			return err
-		}
-	}
+		return nil
+	})
 }
 
 func checkPages(ctx context.Context, client *http.Client) (bool, error) {
@@ -330,9 +320,18 @@ func checkReconnect(ctx context.Context, httpClient *http.Client, caddy string, 
 	if result.ReloadCloseCode != int(websocket.StatusGoingAway) {
 		return fmt.Errorf("Caddy reload closed the room socket with %d, want 1001", result.ReloadCloseCode)
 	}
-	// With no connection left, the room pauses on its next tick; wait past it before redialing.
-	if err := pause(ctx, 1500*time.Millisecond); err != nil {
-		return err
+	// Observe the empty room over HTTP so redialing cannot prevent its automatic pause.
+	if err := smoke.WaitFor(ctx, 10*time.Second, func(ctx context.Context) error {
+		current, err := host.Snapshot(ctx, roomID)
+		if err != nil {
+			return err
+		}
+		if current.Playback.Phase != "paused" {
+			return fmt.Errorf("room is still %q", current.Playback.Phase)
+		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("room did not pause after Caddy reload: %w", err)
 	}
 	again, err := host.Dial(ctx, roomID)
 	if err != nil {
@@ -405,13 +404,4 @@ func checkAddresses(ctx context.Context, httpClient *http.Client, directPort str
 		}
 	}
 	return fmt.Errorf("direct probes %v did not share the proxied client's bucket", result.DirectProbeCodes)
-}
-
-func pause(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
 }

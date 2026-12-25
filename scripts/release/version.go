@@ -28,12 +28,8 @@ func (a *app) bump(part string, modules ...string) error {
 	if index < 0 {
 		return errors.New("bump must be major, minor, or patch")
 	}
-	branch, err := a.branch()
-	if err != nil {
+	if err := a.requireBranch(releaseBranch); err != nil {
 		return err
-	}
-	if branch == "main" || branch == "master" {
-		return errors.New("bump versions.toml on dev or a release topic branch")
 	}
 	status, err := a.git("status", "--porcelain=v1", "--", "versions.toml")
 	if err != nil {

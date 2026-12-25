@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ import (
 type fixtureSpec struct {
 	version, message, notes, mode string
 	extra, removeNotes, merge     bool
+	topicFiles                    []string
 }
 
 type fixture struct {
@@ -77,11 +79,12 @@ func newFixture(t *testing.T, change func(*fixtureSpec)) *fixture {
 			if mark >= 4 && path == "versions.toml" {
 				mode = spec.mode
 			}
-			fmt.Fprintf(&stream, "M %s inline %s\ndata %d\n%s\n", mode, path, len(files[path]), files[path])
+			fmt.Fprintf(&stream, "M %s inline %q\ndata %d\n%s\n", mode, path, len(files[path]), files[path])
 		}
 		stream.WriteString("\n")
 	}
 	files := map[string]string{"versions.toml": oldManifest, "CHANGELOG.md": fixtureNotes, "README.md": "base\n"}
+	baseFiles := maps.Clone(files)
 	commit(1, "refs/heads/main", "", "", "base", files)
 	files["README.md"] = "feature already tested by full CI\n"
 	commit(2, "refs/heads/dev", ":1", "", "feat: change behavior", files)
@@ -92,6 +95,12 @@ func newFixture(t *testing.T, change func(*fixtureSpec)) *fixture {
 	}
 	if spec.extra {
 		files["README.md"] = "untested new behavior\n"
+	}
+	if spec.topicFiles != nil {
+		files = baseFiles
+		for _, path := range spec.topicFiles {
+			files[path] = "changed\n"
+		}
 	}
 	merge := ""
 	if spec.merge {
@@ -246,7 +255,59 @@ func (f *fixture) readPlan(t *testing.T) plan {
 	return p
 }
 
-// These cases own the shortcut contract: all uncertainty must execute the full suite.
+func (f *fixture) requirePlanRejected(t *testing.T) {
+	t.Helper()
+	if err := f.run(context.Background(), []string{"plan"}); err == nil {
+		t.Fatal("invalid CI request must fail before choosing a mode")
+	}
+	if _, err := os.Stat(f.envMap["GITHUB_OUTPUT"]); !os.IsNotExist(err) {
+		t.Fatal("invalid CI request published a workflow mode")
+	}
+}
+
+// A tag dispatch has no PR merge. It can warm shared caches only for the
+// matching main checkout, and it cannot qualify a release for CI reuse.
+func TestReleaseCacheDispatch(t *testing.T) {
+	f := newFixture(t, nil)
+	f.envMap["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+	f.envMap["GITHUB_REF"] = "refs/heads/main"
+	f.envMap["GITHUB_SHA"] = f.event.Pull.Base.SHA
+	testGit(t, f.root, "", "checkout", "--quiet", "main")
+	testGit(t, f.root, "", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "tag", "-a", "v2026-11-02", "-m", "Release")
+	testGit(t, f.root, "", "update-ref", "refs/tags/v2026-11-01", f.parent)
+
+	for _, tag := range []string{"v2026-11-01", "v2026-11-31", "v2026-11-02^{}"} {
+		f.envMap["RELEASE_TAG"] = tag
+		f.requirePlanRejected(t)
+	}
+	f.envMap["RELEASE_TAG"] = "v2026-11-02"
+	f.envMap["GITHUB_REF"] = "refs/tags/v2026-11-02"
+	f.requirePlanRejected(t)
+	f.envMap["GITHUB_REF"] = "refs/heads/main"
+	if err := f.run(t.Context(), []string{"plan"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(f.envMap["GITHUB_OUTPUT"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected checks
+	payload, ok := strings.CutPrefix(string(raw), "mode=cache\nchecks=")
+	want := []checkJob{
+		{"check", "check"},
+		{"go-test", "test-sync test-scripts"},
+		{"go-race", "test-sync-race test-scripts-race"},
+	}
+	if !ok || json.Unmarshal([]byte(payload), &selected) != nil || !selected.Build || !selected.Image || selected.Browser ||
+		!slices.Equal(selected.Jobs, want) {
+		t.Fatalf("unexpected cache selection: %s", raw)
+	}
+	if f.run(t.Context(), []string{"finish"}) == nil {
+		t.Fatal("cache build must not create validation evidence")
+	}
+}
+
+// Reject invalid release sources. For valid PRs, uncertain evidence requires the full suite.
 func TestCIValidationModes(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -254,12 +315,25 @@ func TestCIValidationModes(t *testing.T) {
 		event   func(*fixture)
 		history func(*history)
 		want    string
+		reject  bool
 	}{
 		{name: "release-after-full", want: "release"},
 		{name: "historical-pr-association-empty", history: func(h *history) { h.noPRAssociation = true }, want: "release"},
 		{name: "ordinary-commit", spec: func(s *fixtureSpec) { s.message = "docs: update release notes" }},
-		{name: "dev-target", event: func(f *fixture) { f.event.Pull.Base.Ref = "dev" }},
-		{name: "fork", event: func(f *fixture) { f.event.Pull.Head.Repo.FullName = "fork/ovs" }},
+		{name: "topic-to-dev", event: func(f *fixture) {
+			f.event.Pull.Head.Ref, f.event.Pull.Base.Ref = "topic/player", "dev"
+		}},
+		{name: "fork-to-dev", event: func(f *fixture) {
+			f.event.Pull.Head.Repo.FullName, f.event.Pull.Base.Ref = "fork/ovs", "dev"
+		}},
+		{name: "release-branch-to-main", event: func(f *fixture) { f.event.Pull.Head.Ref = "release/1.1" }, reject: true},
+		{
+			name:   "topic-to-main",
+			spec:   func(s *fixtureSpec) { s.message = "fix: update player" },
+			event:  func(f *fixture) { f.event.Pull.Head.Ref = "topic/player" },
+			reject: true,
+		},
+		{name: "fork-dev-to-main", event: func(f *fixture) { f.event.Pull.Head.Repo.FullName = "fork/ovs" }, reject: true},
 		{name: "code-mixed-in", spec: func(s *fixtureSpec) { s.extra = true }},
 		{name: "file-mode-changed", spec: func(s *fixtureSpec) { s.mode = "100755" }},
 		{name: "changelog-deleted", spec: func(s *fixtureSpec) { s.removeNotes = true }},
@@ -287,6 +361,10 @@ func TestCIValidationModes(t *testing.T) {
 				f.saveEvent(t)
 			}
 			f.serveHistory(t, tc.history)
+			if tc.reject {
+				f.requirePlanRejected(t)
+				return
+			}
 			if err := f.run(context.Background(), []string{"plan"}); err != nil {
 				t.Fatal(err)
 			}
@@ -299,11 +377,68 @@ func TestCIValidationModes(t *testing.T) {
 				t.Fatalf("mode = %s, want %s (%s)", p.Record.Mode, want, p.Reason)
 			}
 			output, err := os.ReadFile(f.envMap["GITHUB_OUTPUT"])
-			if err != nil || string(output) != "mode="+want+"\n" {
+			selected, _ := json.Marshal(p.Checks)
+			if err != nil || string(output) != "mode="+want+"\nchecks="+string(selected)+"\n" {
 				t.Fatalf("workflow output = %q, %v", output, err)
 			}
 			if want == "release" && (p.FullRunID != 400 || p.FullRunAttempt != 1) {
 				t.Fatal("release mode lost the full CI run identity")
+			}
+			if want == "release" && (len(p.Checks.Jobs) != 0 || p.Checks.Build || p.Checks.Browser || p.Checks.Image) {
+				t.Fatal("release mode scheduled redundant validation")
+			}
+		})
+	}
+}
+
+// Exercise selection on the actual merge tree, including mixed PRs and paths
+// with newlines. A partial run must never qualify a later release for reuse.
+func TestTopicChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		paths   []string
+		jobs    []checkJob
+		browser bool
+		image   bool
+	}{
+		{"docs", []string{"README.md", "modules/web/README.md"}, []checkJob{{"format-check", "format-check"}}, false, false},
+		{"server", []string{"modules/sync/internal/rooms/room.go"}, []checkJob{
+			{"check", "check"}, {"go-test", "test-sync"}, {"go-race", "test-sync-race"},
+		}, true, true},
+		{"web", []string{"modules/web/src/App.vue"}, []checkJob{{"check", "check test-web"}}, true, true},
+		{"helper", []string{"modules/helper/launcher.js"}, []checkJob{{"check", "check test-helper"}}, true, true},
+		{"shared-parser", []string{"modules/helper/bridge-json.js"}, []checkJob{{"check", "check test-web test-helper"}}, true, true},
+		{"mixed-tests", []string{"modules/web/src/a\nb.test.ts", "modules/sync/cmd/ovs/main_test.go"}, []checkJob{
+			{"check", "check test-web"}, {"go-test", "test-sync"}, {"go-race", "test-sync-race"},
+		}, false, false},
+		{"browser", []string{"tests/e2e/media.ts"}, []checkJob{{"check", "check"}}, true, false},
+		{"container", []string{"deploy/Dockerfile"}, []checkJob{
+			{"check", "check"}, {"go-test", "test-scripts"}, {"go-race", "test-scripts-race"},
+		}, false, true},
+		{"shared", []string{"modules/helper/helper.test.mjs", "Makefile"}, []checkJob{
+			{"check", "check test-web test-helper"},
+			{"go-test", "test-sync test-scripts"},
+			{"go-race", "test-sync-race test-scripts-race"},
+		}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, func(s *fixtureSpec) { s.topicFiles = tc.paths })
+			f.event.Pull.Head.Ref, f.event.Pull.Base.Ref = "topic", "dev"
+			f.saveEvent(t)
+			if err := f.run(t.Context(), []string{"plan"}); err != nil {
+				t.Fatal(err)
+			}
+			p := f.readPlan(t)
+			if !slices.Equal(p.Checks.Jobs, tc.jobs) || p.Checks.Build != (tc.name != "docs") ||
+				p.Checks.Browser != tc.browser || p.Checks.Image != tc.image {
+				t.Fatalf("unexpected jobs: %+v", p.Checks)
+			}
+			if tc.name == "shared" {
+				if p.Record.Mode != "full" {
+					t.Fatal("shared build changes must run all checks")
+				}
+			} else if p.Record.Mode != "partial" || f.run(t.Context(), []string{"finish"}) == nil {
+				t.Fatal("partial validation must not produce full evidence")
 			}
 		})
 	}
@@ -322,13 +457,7 @@ func TestCIRejectsInvalidReleaseMetadata(t *testing.T) {
 		{"empty-notes", func(s *fixtureSpec) { s.notes = "## [Unreleased]\n" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t, tc.change)
-			if err := f.run(context.Background(), []string{"plan"}); err == nil {
-				t.Fatal("invalid release metadata must fail before choosing a mode")
-			}
-			if _, err := os.Stat(f.envMap["GITHUB_OUTPUT"]); !os.IsNotExist(err) {
-				t.Fatal("invalid release published a workflow mode")
-			}
+			newFixture(t, tc.change).requirePlanRejected(t)
 		})
 	}
 }

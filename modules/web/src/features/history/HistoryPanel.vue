@@ -1,33 +1,71 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId } from 'vue';
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  useId,
+  watch,
+} from 'vue';
 
 import FormFeedback from '../../components/FormFeedback.vue';
 import Icon from '../../components/Icon.vue';
-import { i18n, t, translate } from '../../i18n';
-import { sameEpisode, type Episode } from '../../player/bilibili/media';
+import { i18n, t, translate, type Message } from '../../i18n';
+import { ageError, agePlayURL, loadCatalog } from '../../player/age/catalog';
+import { HelperBridge, HelperError } from '../../player/bilibili/bridge';
+import { sameEpisode, type EpisodeIdentity } from '../../player/online';
 import { useHistoryStore } from '../../stores/history';
+import { useIdentityStore } from '../../stores/identity';
 import { historyVideoURL, type HistoryVideo } from '../../transport/history';
 
 const props = withDefaults(
   defineProps<{
-    current?: Pick<Episode, 'bvid' | 'part' | 'episodeId'> | undefined;
+    current?: EpisodeIdentity | undefined;
     canSelect?: boolean;
   }>(),
   { canSelect: true },
 );
 const emit = defineEmits<{ select: [video: HistoryVideo]; current: [] }>();
 const history = useHistoryStore();
+const identity = useIdentityStore();
 const query = ref('');
 const confirmingClear = ref(false);
 const copyNotice = ref<'history.copied' | 'history.selectLink' | ''>('');
 const copyURL = ref('');
 const manualLink = ref<HTMLInputElement>();
 const id = useId();
+const resolving = ref(false);
+const mediaError = ref<Message | ''>('');
+const openURL = ref('');
+let lookup: HelperBridge | undefined;
+let popup: Window | null = null;
+let lookupGeneration = 0;
+function cancelLookup(): void {
+  lookupGeneration++;
+  lookup?.close(2, false);
+  lookup = undefined;
+  popup?.close();
+  popup = null;
+  resolving.value = false;
+  copyURL.value = openURL.value = copyNotice.value = mediaError.value = '';
+}
+watch(() => identity.session?.identity.identityId, cancelLookup, {
+  flush: 'sync',
+});
+onUnmounted(cancelLookup);
+function videoTitle(video: HistoryVideo): string {
+  return video.title || (video.kind === 'age' ? video.seriesId : video.bvid);
+}
 const filtered = computed(() => {
   const words = query.value.trim().toLocaleLowerCase().split(/\s+/);
   return history.entries.filter(({ video }) => {
+    const identifiers =
+      video.kind === 'age'
+        ? `AGE TV AGE动漫 ${video.seriesId} ${video.sourceKey} ${video.episode}`
+        : `Bilibili 哔哩哔哩 ${video.bvid} ${video.episodeId ? `ep${video.episodeId}` : ''}`;
     const text =
-      `${video.title} ${video.episodeTitle} ${video.bvid} ${video.episodeId ? `ep${video.episodeId}` : ''}`.toLocaleLowerCase();
+      `${video.title} ${video.episodeTitle} ${identifiers}`.toLocaleLowerCase();
     return words.every((word) => text.includes(word));
   });
 });
@@ -55,14 +93,60 @@ async function changeRecording(event: Event): Promise<void> {
 function selectLink(event: FocusEvent): void {
   if (event.target instanceof HTMLInputElement) event.target.select();
 }
-async function copy(video: HistoryVideo): Promise<void> {
-  const url = historyVideoURL(video);
-  copyURL.value = '';
+// Resolve only the requested link. Source numbers may change between visits.
+async function follow(
+  video: HistoryVideo,
+  action: 'copy' | 'open',
+): Promise<void> {
+  if (resolving.value) return;
+  cancelLookup();
+  const generation = lookupGeneration;
+  let url: string;
+  if (video.kind === 'age') {
+    const bridge = new HelperBridge();
+    lookup = bridge;
+    resolving.value = true;
+    try {
+      if (action === 'open') {
+        popup = window.open('about:blank', '_blank');
+        if (popup) popup.opener = null;
+      }
+      await bridge.hello(true);
+      const catalog = await loadCatalog(bridge, video.seriesId);
+      if (lookup !== bridge) return;
+      const source = catalog.sources.find(
+        (item) => item.sourceKey === video.sourceKey,
+      );
+      if (!source?.episodes.some((item) => item.episode === video.episode))
+        throw new HelperError('media-changed');
+      url = agePlayURL(video.seriesId, source.source, video.episode);
+      if (action === 'open') {
+        if (popup && !popup.closed) popup.location.replace(url);
+        else openURL.value = url;
+        popup = null;
+        return;
+      }
+    } catch (reason) {
+      if (lookup === bridge) {
+        popup?.close();
+        popup = null;
+        mediaError.value = ageError(reason);
+      }
+      return;
+    } finally {
+      bridge.close(2, false);
+      if (lookup === bridge) {
+        resolving.value = false;
+        lookup = undefined;
+      }
+    }
+  } else url = historyVideoURL(video);
   try {
     if (!navigator.clipboard) throw new Error('unavailable');
     await navigator.clipboard.writeText(url);
-    copyNotice.value = 'history.copied';
+    if (generation === lookupGeneration) copyNotice.value = 'history.copied';
   } catch {
+    if (generation !== lookupGeneration) return;
     copyURL.value = url;
     copyNotice.value = 'history.selectLink';
     await nextTick();
@@ -134,10 +218,16 @@ onMounted(() => void history.load());
     />
     <FormFeedback
       reserve
-      :text="history.error ? translate(history.error) : ''"
-      tone="error"
-      :announce="!!history.error"
+      :text="
+        resolving
+          ? t('history.resolving')
+          : translate(history.error || mediaError)
+      "
+      :tone="resolving ? 'hint' : 'error'"
     />
+    <a v-if="openURL" :href="openURL" target="_blank" rel="noreferrer">{{
+      t('history.openLink')
+    }}</a>
     <div class="history-results" :aria-busy="history.loading">
       <p v-if="history.loading && !history.entries.length" role="status">
         {{ t('history.loading') }}
@@ -157,18 +247,27 @@ onMounted(() => void history.load());
             @click="choose(entry.video)"
           >
             <span class="history-video-title" :title="entry.video.title">
-              {{ entry.video.title || entry.video.bvid }}
+              {{ videoTitle(entry.video) }}
             </span>
             <span class="history-episode" :title="entry.video.episodeTitle">
-              {{ entry.video.episodeTitle }}
-              <span v-if="entry.video.episodeTitle" aria-hidden="true">
-                ·
-              </span>
-              {{
-                entry.video.episodeId
-                  ? `EP ${entry.video.episodeId}`
-                  : t('player.part', { part: entry.video.part })
-              }}
+              <template v-if="entry.video.kind === 'age'">
+                {{
+                  entry.video.episodeTitle ||
+                  t('age.episodeNumber', { episode: entry.video.episode })
+                }}
+                · {{ entry.video.sourceKey }}
+              </template>
+              <template v-else>
+                {{ entry.video.episodeTitle }}
+                <span v-if="entry.video.episodeTitle" aria-hidden="true">
+                  ·
+                </span>
+                {{
+                  entry.video.episodeId
+                    ? `EP ${entry.video.episodeId}`
+                    : t('player.part', { part: entry.video.part })
+                }}
+              </template>
             </span>
             <span class="history-time">
               <span v-if="sameEpisode(current, entry.video)">
@@ -177,7 +276,19 @@ onMounted(() => void history.load());
               {{ formatDate.format(entry.lastPlayedAtMs) }}
             </span>
           </button>
+          <button
+            v-if="entry.video.kind === 'age'"
+            type="button"
+            class="quiet icon-button history-original"
+            :aria-label="t('history.original')"
+            :title="t('history.original')"
+            :disabled="resolving"
+            @click="follow(entry.video, 'open')"
+          >
+            <Icon name="link" :size="17" />
+          </button>
           <a
+            v-else
             class="quiet icon-button history-original"
             :href="historyVideoURL(entry.video)"
             target="_blank"
@@ -192,7 +303,8 @@ onMounted(() => void history.load());
             class="quiet icon-button history-copy"
             :aria-label="t('history.copy')"
             :title="t('history.copy')"
-            @click="copy(entry.video)"
+            :disabled="resolving"
+            @click="follow(entry.video, 'copy')"
           >
             <Icon name="copy" :size="17" />
           </button>
@@ -202,7 +314,7 @@ onMounted(() => void history.load());
             :disabled="history.saving || history.loading"
             :aria-label="
               t('history.remove', {
-                title: entry.video.title || entry.video.bvid,
+                title: videoTitle(entry.video),
               })
             "
             :title="t('history.removeShort')"

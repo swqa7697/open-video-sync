@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/swqa7697/open-video-sync/modules/sync/internal/contracts"
@@ -48,6 +49,10 @@ func (c *countedStorage) Revoke(ctx context.Context, h string, now int64) error 
 }
 
 func TestInitializedReadsAuthorizationPlaybackReadinessAndTicksPerformZeroStorageOperations(t *testing.T) {
+	synctest.Test(t, testRuntimeWithoutStorage)
+}
+
+func testRuntimeWithoutStorage(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(ctx, t.TempDir())
 	if err != nil {
@@ -55,7 +60,7 @@ func TestInitializedReadsAuthorizationPlaybackReadinessAndTicksPerformZeroStorag
 	}
 	defer store.Close()
 	counted := &countedStorage{Store: store}
-	var wall, mono atomic.Int64
+	var wall atomic.Int64
 	wall.Store(time.Now().UnixMilli())
 	clock := func() time.Time { return time.UnixMilli(wall.Load()) }
 	identities := &identity.Service{Repository: counted, Now: clock, Random: rand.Reader}
@@ -68,7 +73,6 @@ func TestInitializedReadsAuthorizationPlaybackReadinessAndTicksPerformZeroStorag
 		t.Fatal(err)
 	}
 	defer service.Close()
-	service.Monotonic = mono.Load
 	service.SessionValid = identities.Validate
 	identities.OnRevoked = service.RevokeSession
 	created, err := service.Create(ctx, host, recoveryKey(t), "Memory runtime", contracts.DefaultSettings())
@@ -132,36 +136,18 @@ func TestInitializedReadsAuthorizationPlaybackReadinessAndTicksPerformZeroStorag
 	if err := service.Handle(ctx, conn, contracts.ClientFrame{Type: "member.readiness", Epoch: snap.Epoch, Report: report}); err != nil {
 		t.Fatal(err)
 	}
-	mono.Store(1000)
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		snap, err = service.Snapshot(ctx, host, snap.RoomID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if snap.Playback.Phase == "playing" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("stable-ready timer did not play")
-		}
-		time.Sleep(10 * time.Millisecond)
+	// Advance the virtual coordinator clock through the stable-ready interval.
+	synctest.Sleep(time.Second)
+	snap, err = service.Snapshot(ctx, host, snap.RoomID)
+	if err != nil || snap.Playback.Phase != "playing" {
+		t.Fatal("stable-ready timer did not play", err)
 	}
 	send("pause")
 	send("replay")
-	mono.Store(32000)
-	for {
-		snap, err = service.Snapshot(ctx, host, snap.RoomID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if snap.Playback.Phase == "paused" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("waiting deadline did not pause")
-		}
-		time.Sleep(10 * time.Millisecond)
+	synctest.Sleep(30 * time.Second)
+	snap, err = service.Snapshot(ctx, host, snap.RoomID)
+	if err != nil || snap.Playback.Phase != "paused" {
+		t.Fatal("waiting deadline did not pause", err)
 	}
 	wall.Add(366 * 86400000)
 	if _, err := identities.Authenticate(ctx, token); err != contracts.Failure("session_required") {

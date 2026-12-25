@@ -1,4 +1,4 @@
-// Command ci selects and records full or release validation in one GitHub Actions job.
+// Command ci selects PR checks, plans release cache builds and records completed validation.
 package main
 
 import (
@@ -35,6 +35,7 @@ type record struct {
 
 type plan struct {
 	Record         record `json:"record"`
+	Checks         checks `json:"checks"`
 	Reason         string `json:"reason"`
 	FullRunID      int64  `json:"full_run_id,omitempty"`
 	FullRunAttempt int64  `json:"full_run_attempt,omitempty"`
@@ -79,13 +80,16 @@ func main() {
 
 func (a *app) run(ctx context.Context, args []string) error {
 	if len(args) != 1 || (args[0] != "plan" && args[0] != "finish") {
-		return errors.New("usage: ci {plan | finish}; requires a GitHub pull_request checkout")
+		return errors.New("usage: ci {plan | finish}")
 	}
 	root, err := a.git(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
 	}
 	a.root = strings.TrimSpace(root)
+	if args[0] == "plan" && a.env("GITHUB_EVENT_NAME") == "workflow_dispatch" {
+		return a.planCache(ctx)
+	}
 	current, event, err := a.snapshot(ctx)
 	if err != nil {
 		return err
@@ -100,10 +104,18 @@ func (a *app) run(ctx context.Context, args []string) error {
 	if err := a.writeJSON("plan.json", p); err != nil {
 		return err
 	}
-	if err := appendFile(a.env("GITHUB_OUTPUT"), "mode="+p.Record.Mode+"\n"); err != nil {
+	return a.outputChecks(p.Record.Mode, p.Reason, p.Checks)
+}
+
+func (a *app) outputChecks(mode, reason string, jobs checks) error {
+	selected, err := json.Marshal(jobs)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("CI mode: %s (%s)\n", p.Record.Mode, p.Reason)
+	if err := appendFile(a.env("GITHUB_OUTPUT"), "mode="+mode+"\nchecks="+string(selected)+"\n"); err != nil {
+		return err
+	}
+	fmt.Printf("CI mode: %s (%s)\nChecks: %s\n", mode, reason, selected)
 	return nil
 }
 

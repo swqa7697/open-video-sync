@@ -1,170 +1,149 @@
 ---
 name: ui-optimize
-description: Improve Open Video Sync's existing Vue frontend through a real-browser render, screenshot inspection, edit, and verification loop. Use for OVS layout, accessibility, interaction polish, or screenshot-driven usability improvements; keep new product features within their separately requested scope.
+description: Improve the existing Open Video Sync frontend through proactive local UI skill discovery, rendered before/after comparisons and interaction checks. Use for layout, responsive behavior, accessibility, component polish, motion or screenshot-driven UX fixes.
 ---
 
-# Optimize the OVS frontend
+# Optimize the Open Video Sync frontend
 
-Canonical instructions live in `.agents/skills/ui-optimize`. Codex invokes `$ui-optimize`;
-Claude Code invokes `/ui-optimize` through the `.claude/skills/ui-optimize` symlink.
-Work from this development checkout.
+Read [AGENTS.md](../../../AGENTS.md),
+[CONTRIBUTING.md](../../../CONTRIBUTING.md),
+[web guidance](../../../modules/web/README.md) and the affected
+[PRD](../../../specs/PRD.md) and [DESIGN](../../../specs/DESIGN.md) contracts.
+Respect the user's scope. Assessments stay read-only. For improvements, work on
+the implemented Vue surface through verification. Avoid unrelated redesigns and
+new product features.
 
-Read [AGENTS.md](../../../AGENTS.md), [README](../../../README.md), and the relevant
-[PRD](../../../specs/PRD.md) and [DESIGN](../../../specs/DESIGN.md) contracts. Inspect the
-current implementation and owning regressions before choosing a target. Optimize an
-implemented surface and distinguish verified behavior from proposed contracts; do not
-present a mock room, player, or platform adapter as working functionality.
+Trace `modules/web/src/main.ts` through `App.vue` to the owning `features/`
+component, shared `components/` primitives, `style.css` tokens, Pinia stores and
+regression tests. Use Vue 3 Composition API, strict TypeScript, Vite+ and pnpm.
+Keep player instances, files, object URLs, raw provider responses and timers
+outside serializable stores.
 
-## Select available companion skills
+## Actively discover UI skills on every run
 
-Discover companions from the current agent's available-skill catalog and invocation policies.
-Resolve each companion's `SKILL.md` through the catalog rather than a machine-specific path.
-Before using a companion, announce the exact canonical name, read the companion's instructions,
-and load supporting references only for the concrete subtask. Use `emil-design-eng` as the
-default design companion when available and permitted; select other companions by the work
-below rather than loading every frontend skill.
+**Before choosing changes, search the current skill catalog and inspect
+available local UI skills under `~/.agents/skills` when present.** Look for
+relevant design, accessibility, platform, responsive, interaction, visual
+testing and motion skills by description, including names outside this list. Do
+not wait for the user to name a companion. Use the catalog's actual paths and
+policies. Check frontmatter and invocation metadata for restrictions. Honor
+explicit-only settings such as `disable-model-invocation` or
+`allow_implicit_invocation: false` and any user exclusions.
 
-| Companion                      | When to use                                                                                                                                     | Role in this workflow                                                                                                                                                                         |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `emil-design-eng`              | Visual or interaction polish                                                                                                                    | Apply design and component guidance while inspecting the baseline and choosing focused changes. Use the required Before/After/Why table when reviewing UI code.                               |
-| `find-animation-opportunities` | Proactively assess animation opportunities in the current optimization scope, even without an explicit motion request                           | Assess the target read-only, gate candidates by frequency, purpose, speed, and function, and record both precise proposals and rejected candidates. No surviving proposal is a valid outcome. |
-| `animate`                      | Assessing a concrete motion candidate when the discovery companion is unavailable, or implementing a justified transition or feedback animation | Gate the candidate, then build the selected motion with existing tokens, interruption and exit behavior, reduced-motion handling, and pointer-capability gating.                              |
-| `remove-animations`            | Existing motion makes the target feel slow or distracting                                                                                       | Remove or reduce unnecessary motion and clean up dependent visibility, focus, unmount timing, and orphaned code. Keep additions and retuning outside the subtraction phase.                   |
-| `animation-performance`        | Motion stutters, drops frames, or needs a rendering-cost decision                                                                               | Diagnose the cause from properties, drivers, and browser recordings before choosing a fix. Follow AGENTS.md for measured performance comparisons.                                             |
-| `review-animations`            | A focused review of existing or changed motion is requested and invocation policy permits                                                       | Review the scoped motion and report findings in the required format; use findings to guide implementation and browser verification.                                                           |
-| `improve-animations`           | The task calls for a broader motion audit or implementation roadmap                                                                             | Keep source analysis read-only and produce prioritized findings or scoped plans. A broad audit is unnecessary for a single transition.                                                        |
-| `mobile-native`                | The target includes mobile viewport, touch, scroll, safe-area, or input behavior                                                                | Apply the relevant platform fixes and distinguish browser emulation from verification on real hardware.                                                                                       |
-| `apple-design`                 | Existing gesture, drag, swipe, sheet, or spring behavior needs physical continuity                                                              | Apply direct manipulation, velocity handoff, and interruption guidance while preserving OVS's visual language.                                                                                |
-| `break-ui`                     | The task includes a dedicated worst-case data assessment                                                                                        | Exercise plausible, contract-bounded data at the owning boundary. Keep any comparison toggle development-only; ordinary long-text checks do not require a new harness.                        |
+Select the few relevant, permitted companions. Announce each exact canonical
+name before use, read the selected SKILL.md and apply the relevant guidance to a
+specific subtask. Do not install, fetch or copy skills, or load every UI skill
+indiscriminately. If no suitable companion is available, report the limitation
+briefly and continue with the complete workflow below.
 
-Select companions by the target's needs. If a relevant companion is unavailable, note the
-limitation briefly and continue the core browser workflow without installing or copying skills.
-Automatic companion selection needs no separate request where invocation policy allows;
-honor explicit-only restrictions, including `disable-model-invocation` or
-`allow_implicit_invocation: false`. `prototype` and `pick-ui-library` require explicit user
-requests, including when another companion recommends invoking either name.
+| Candidate when available                     | Use within this task                                                                           |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `emil-design-eng`                            | Default component craft, hierarchy, visual balance, interaction feedback and restraint         |
+| `find-animation-opportunities`               | Proactively assess useful motion during baseline inspection even when motion was not requested |
+| `animate`                                    | Assess concrete candidates and implement justified Vue or CSS motion                           |
+| `remove-animations`, `animation-performance` | Remove counterproductive motion or investigate measured rendering stalls                       |
+| `review-animations`, `improve-animations`    | Focused review or broader audit when scope and invocation policy allow                         |
+| `mobile-native`, `apple-design`              | Touch, safe areas, scrolling, gestures, materials and interruptible interactions               |
+| `break-ui`                                   | Dedicated stress testing with realistic boundary data                                          |
 
-When a relevant motion companion is available and permitted, proactively inspect the target
-during baseline review for useful animation additions; do not wait for the user to ask for
-motion or for an obvious defect. Use `find-animation-opportunities` for scoped discovery when
-available, or `animate` to assess concrete candidates. Look for clearer feedback, spatial
-continuity, and occasional state changes in existing controls and surfaces. Judge candidates
-by frequency, purpose, speed, and function. For improvement requests, implement candidates
-that pass those gates within the existing scope using `animate` when available; a proposal
-alone does not finish the work. For assessment-only requests, report proposals. If no candidate
-qualifies, briefly explain why; do not add animation to meet a quota or expand product scope.
+Respect explicit invocation requirements for `prototype` and `pick-ui-library`.
+Never replace the project's framework with a companion's examples. Keep
+discovery and audits read-only. Resume the requested implementation after
+advisory work.
 
-Give each selected companion a concrete subtask, the user's existing scope and authorization,
-and repository constraints. Keep discovery, review, and audit phases read-only on application
-source. When the user already requested improvements, finish the advisory phase and resume
-authorized implementation under `ui-optimize` and the relevant implementation companion;
-an audit handoff alone does not complete a requested fix. For assessment-only requests,
-report findings without proceeding to implementation. Keep retained reports, plans, and
-recordings under `.misc/browser/reviews/<task>/` even when a companion suggests another
-artifact directory.
+## Render a baseline in the real application
 
-Adapt companion examples to Vue Composition API and the existing component system. Prefer
-CSS, Vue transitions, or WAAPI when sufficient; React examples do not justify introducing
-React, a new component system, or a motion dependency. Reuse existing motion tokens. Keep
-playback commands and keyboard interactions immediate, and avoid decorative motion on
-frequent synchronization telemetry or position updates. Preserve keyboard access, focus,
-and useful feedback in reduced-motion and no-animation paths.
+1. Name the visible problem and an observable success criterion. With no named
+   surface, inspect the application and prioritize a concrete usability issue.
+   Read the owning browser journey before adding any captures or coverage.
+2. Use `make install` when dependencies are missing, then
+   `make browser-install`. Keep locked dependencies and browser versions
+   constant. For optional hot reload start `make dev` with an isolated
+   `OVS_DATA_DIR` under `.misc/` and run `make dev-web` separately. Keep Go at
+   `http://127.0.0.1:8080` and use the Vite proxy at `http://127.0.0.1:5173` or
+   `http://localhost:5173`.
+3. Capture the baseline **before editing** on the Go-embedded production app
+   over direct HTTP. Run `make test-e2e`. Inspect
+   [Playwright configuration](../../../modules/web/playwright.config.ts),
+   [fixtures](../../../modules/web/playwright-fixtures.ts) and `tests/e2e/`. Use
+   Chromium and Firefox, plus the mixed-browser playback project when relevant.
+   For focused iteration run `make build` then
+   `pnpm --dir modules/web run test:e2e --grep 'responsive room layouts'` or
+   substitute the owning journey. Each test gets a fresh server and database.
+   `OVS_E2E_PORT` sets the first worker port.
+4. Reuse `shell.spec.ts` for layout, language, preferences and dialogs,
+   `commands.spec.ts` for Quick actions and `playback.spec.ts` for actual player
+   interactions. Use the appropriate policy, import, buffering, autoplay or
+   intercepted Bilibili journey as needed. Use synthetic sessions, generated
+   local media and intercepted platform requests. Never exercise a user's
+   platform account or live deployment.
+5. Fix browser version, viewport, pixel ratio, zoom, theme, locale, data and
+   state for comparison. Start with 1440×900, 1024×768 and 390×844. Include
+   320×844, short viewports, enlarged text and long Chinese or unbroken titles
+   where relevant. Cover loading, empty, populated and error states in scope.
+   Distinguish connection, access, autoplay, waiting and synchronization
+   problems.
+6. Playwright's default screenshots and traces are failure-only. Capture the
+   exact state explicitly when needed. Open the PNGs with an image viewer.
+   Preserve sanitized comparisons in `.misc/browser/reviews/<task>/before/` and
+   `after/` before another run replaces `.misc/e2e/results/`. Record the
+   revision, local changes, fixture, browser, commands, viewports and
+   limitations. Keep recordings and reports there too. Never commit screenshots
+   or touch `.tmp/`.
 
-## Establish the target and baseline
+## Inspect, change and compare
 
-- Start with the user's reported problem and inspect its owning Vue component, styles,
-  store, regression, and browser journey. With no named surface, inspect the application
-  and prioritize a concrete usability problem. Preserve the existing visual language and
-  avoid unrelated redesigns or a new theme system.
-- Use the tools selected by the repository: Vue 3 Composition API, strict TypeScript,
-  Pinia, and Vite+ with pnpm. Keep player instances, files, object URLs, provider objects,
-  and timer ownership outside serializable stores. Do not change dependency versions just
-  to obtain a different browser rendering.
-- Check prerequisites in README. Use `make install` if dependencies need installation,
-  then `make browser-install` to install the browsers selected by locked Playwright.
-  Keep the same browser and dependencies throughout the comparison. Record their versions.
-- Run `make test-e2e` for the production application served by Go over direct HTTP. Inspect
-  [playwright.config.ts](../../../modules/web/playwright.config.ts),
-  [playwright-fixtures.ts](../../../modules/web/playwright-fixtures.ts), and the owning journey under
-  `tests/e2e/`. Reuse the journey that owns the target state and inspect existing screenshot
-  coverage before adding captures. Do not substitute a standalone preview for the shipped
-  application.
-- Capture the requested state in the real browser before editing. Use consistent viewports
-  before and after; 1440×900 and 390×844 are useful desktop/mobile defaults, with 1024×768
-  when compact desktop controls are relevant. Preserve the existing journey's coverage.
-  Exercise relevant states with synthetic data and browser input.
-- Inspect the actual PNGs with an image-viewing tool. Playwright writes results and retained
-  failure traces under `.misc/e2e/results/`; these outputs can be replaced by the next run.
-  Preserve comparison PNGs, sanitized diagnostics, and a short record of commands, revision,
-  local changes, browser version, viewports, and limitations under
-  `.misc/browser/reviews/<task>/before/` and `after/`. Follow AGENTS.md for retained artifacts;
-  never write developer-managed `.tmp/` content or commit generated screenshots.
+- Check hierarchy, alignment, spacing, contrast, reachability and layout shifts.
+  Reuse existing controls and tokens. Keep the header and primary actions inside
+  the viewport. Long lists, dialogs and detail popovers may scroll internally.
+  Keep form actions stable and video fitted to the source aspect ratio with room
+  for controls and member panes.
+- Verify English and Simplified Chinese in light and dark modes as relevant.
+  Preserve matching `i18n/en.json` and `i18n/zh-CN.json` keys, translated
+  message descriptors and browser-local appearance and language choices. Render
+  names, titles, errors and danmaku as text.
+- Exercise real mouse, touch and keyboard input. Check focus feedback, native
+  editing, top-overlay key isolation, Escape and focus restoration. Preserve
+  focus with the existing color cues. Ensure menus, dialogs, seeking and
+  shortcuts cannot accidentally send shared playback commands. Keep player
+  commands immediate and check server permissions, local volume, mute, quality,
+  fullscreen and danmaku separately from shared playback state.
+- Proactively assess motion during baseline review, even without an explicit
+  animation request. Judge frequency, purpose, latency, cancellation, reversal,
+  reduced motion and rendering cost. Implement justified feedback within the
+  requested scope. Prefer existing tokens, Vue transitions, CSS or WAAPI. Keep
+  keyboard actions, position and live telemetry immediate. A reasoned decision
+  to add no motion is valid.
+- Make one focused change at a time. Preserve media-change cancellation,
+  disposal and separation between remote updates and user intent. Reuse existing
+  regressions, extend the closest scenario for a gap and add coverage only for a
+  distinct uncovered outcome. Never hide essential controls, trim test data,
+  weaken assertions or suppress errors to force a pass.
+- Render identical states again, open fresh PNGs and compare with the baseline.
+  Verify behavior through assertions and real interaction. Check for clipping,
+  displaced controls, lost focus, repeated announcements, broken media and
+  console errors. For motion exercise entry, exit, rapid reversal, reduced
+  motion and relevant pointers. Use recordings or traces for timing claims.
+  Iterate until the evidence supports the change.
 
-## Repeat: inspect, change, render, compare
+## Verify and report
 
-1. State the observed problem and an observable resolution: readable status text, reachable
-   actions, visible keyboard focus, or controls that fit without horizontal clipping.
-2. Inspect the states relevant to that problem. Check hierarchy, spacing, contrast, long text,
-   scrolling, keyboard operation, focus, reduced motion, and status announcements. Apply the
-   selected design or motion companion to the observed states before choosing edits. For
-   implemented room/player surfaces, distinguish connection failure, media access failure,
-   autoplay activation, readiness/waiting, and degraded synchronization. Do not invent these
-   states in the shell merely to expand an optimization task.
-3. Make a focused change in the shipped frontend. Separate Vue rendering, shared state,
-   synchronization, and adapters. Preserve cancellation on media changes and disposal,
-   distinguish user actions from remotely applied events, and keep local volume, mute,
-   quality, and danmaku preferences separate from shared playback state. UI restrictions
-   never replace server authorization.
-4. Reuse the existing regression first; extend its scenario when reasonable. Add a focused
-   browser scenario only for a distinct uncovered behavior, following AGENTS.md's test-growth
-   ladder. Use mouse and keyboard input to verify interactions, including autoplay/user
-   gestures when applicable. Screenshots establish appearance; behavioral assertions establish
-   interaction outcomes. Avoid tracked pixel baselines unless explicitly requested.
-5. Render the same states and viewports again, open the new PNGs, and compare with the saved
-   baseline. Check for clipping, displaced controls, lost focus, broken media, repeated status
-   announcements, and new console errors. Preserve useful images before another run replaces
-   them. For a focused browser iteration, build first with `make build`, then use
-   `pnpm --dir modules/web run test:e2e --grep '<owning scenario>'`; finish with the full Make target.
-6. Keep a change when the evidence supports the stated outcome. Otherwise revise that batch
-   while preserving unrelated work. Stop when the requested problems are resolved and the
-   affected states remain usable. Do not weaken assertions, hide errors, or remove controls
-   to make a run pass.
+Update affected usage and unreleased user-visible notes. Format touched files
+and run `make check`, `make test test-race`, `make build` and `make test-e2e`
+in order. Run
+`make image image-smoke` for packaging or embedded serving changes and
+`make proxy-smoke` for proxy changes. Inspect the final diff and run
+`git diff --check`. Repeat captures after the last rendering change.
 
-OVS carries control state and bounded matching metadata only. Do not send local file bytes,
-paths, handles, object URLs, platform cookies, login tokens, or credential-bearing playback
-URLs to OVS or retained diagnostics. Use synthetic media and sessions for ordinary tests.
-Keep direct HTTP functional; loopback browser success alone does not establish that a
-secure-context API works on an ordinary LAN HTTP origin.
+Preserve direct HTTP beyond loopback. Never send local file data, paths,
+handles, object URLs, platform credentials or signed playback URLs to OVS or
+diagnostics. Distinguish offline fixtures from live Bilibili control, state
+reporting, danmaku and session isolation. Report emulation, unavailable hardware
+and any unverified visual states. If rendering or image viewing fails, finish
+independent checks.
 
-## Finish with evidence
-
-Format changed files with the configured formatter, then validate in repository order:
-
-```bash
-make check
-make test test-race
-make build
-make test-e2e
-```
-
-Run `make image image-smoke` when packaging, embedded serving, or deployment behavior changes.
-After a final rendering edit, regenerate and inspect the affected screenshots. For changed
-motion, also exercise entry/exit, rapid repetition or reversal, keyboard input, reduced
-motion, and relevant pointer types in the real browser. Still PNGs establish appearance,
-not timing or smoothness; use recordings or profiling for those claims and report any
-unverified device behavior. Update usage documentation when behavior changes; when
-CHANGELOG.md exists, follow its Unreleased format and describe the final user-visible
-result rather than internal iteration history.
-
-Report the visible changes, including any motion added and its purpose, or why the scoped
-motion assessment found no suitable addition. Include accessible links to representative
-before/after PNGs using the session's screenshot-access guidance, checks actually run,
-browser/version details, and remaining limitations. If setup or image viewing is unavailable,
-report visual verification as unverified and complete independent work; do not claim a mock
-render proves the result.
-
-The shell journey does not prove synchronization or platform support. A playable Bilibili
-iframe does not pass DESIGN's separate control, state reporting, danmaku, and session-isolation
-gate. Keep live-platform checks explicit and separate from offline validation. Do not operate
-a user's live deployment or platform account as part of routine UI polish. `ui-optimize` does
-not authorize staging, committing, pushing, or publication.
+Give a concise Before / After / Why comparison with accessible image links per
+session policy, the selected companions, the motion decision, browser versions,
+checks and remaining limits. Clean up owned preview processes when no longer
+needed. `ui-optimize` alone does not authorize staging, committing, pushing or
+publication.

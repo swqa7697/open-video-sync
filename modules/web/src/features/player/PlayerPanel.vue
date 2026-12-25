@@ -25,15 +25,18 @@ import {
   type Message,
 } from '../../i18n';
 import { LocalAdapter, type PlayerAdapter } from '../../player/adapters/local';
+import { AgeAdapter } from '../../player/age/adapter';
+import { ageDetailURL, ageError } from '../../player/age/catalog';
 import { BilibiliAdapter } from '../../player/bilibili/adapter';
 import { HelperError } from '../../player/bilibili/bridge';
+import type { MediaInfo } from '../../player/bilibili/media';
+import { localFingerprint } from '../../player/fingerprint';
 import {
   sameEpisode,
   type Episode,
-  type MediaInfo,
+  type EpisodeIdentity,
   type Playlist,
-} from '../../player/bilibili/media';
-import { localFingerprint } from '../../player/fingerprint';
+} from '../../player/online';
 import {
   readPlayerPreferences,
   savePlayerPreferences,
@@ -46,7 +49,12 @@ import {
   SyncController,
 } from '../../sync/controller';
 import { APIError, request, type Snapshot } from '../../transport/api';
-import { playbackRates, type MediaDescriptor } from '../../transport/contracts';
+import {
+  isPlatformMedia,
+  playbackRates,
+  type DirectMedia,
+  type MediaDescriptor,
+} from '../../transport/contracts';
 import type { HistoryVideo } from '../../transport/history';
 import type {
   Readiness,
@@ -273,19 +281,29 @@ async function readStatistics(): Promise<StatisticsSnapshot | undefined> {
     ? value
     : undefined;
 }
+const ageInfo = shallowRef<AgeAdapter['mediaInfo']>();
 const contextItems = computed<PlayerMenuItem[]>(() => {
   const media = current.value.media;
   return [
-    ...(media?.kind === 'bilibili'
+    ...(media && media.kind !== 'local'
       ? [
           {
             id: 'original',
-            label: t('player.openBilibili'),
+            label: t('player.openOriginal'),
             icon: 'arrow',
-            href: media.episodeId
-              ? `https://www.bilibili.com/bangumi/play/ep${media.episodeId}`
-              : `https://www.bilibili.com/video/${media.bvid}?p=${media.part}`,
+            href:
+              media.kind === 'direct'
+                ? media.url
+                : media.kind === 'age'
+                  ? (ageInfo.value?.original ?? ageDetailURL(media.seriesId))
+                  : media.episodeId
+                    ? `https://www.bilibili.com/bangumi/play/ep${media.episodeId}`
+                    : `https://www.bilibili.com/video/${media.bvid}?p=${media.part}`,
           },
+        ]
+      : []),
+    ...(media?.kind === 'bilibili'
+      ? [
           {
             id: 'danmaku',
             label: t(
@@ -309,7 +327,7 @@ const contextItems = computed<PlayerMenuItem[]>(() => {
       id: 'shortcuts',
       label: t('player.keyboardHelp'),
       icon: 'screen',
-      separator: media?.kind === 'bilibili',
+      separator: !!media && media.kind !== 'local',
     },
     {
       id: 'statistics',
@@ -395,6 +413,19 @@ const videoCodec = computed(() => {
 });
 const playlist = shallowRef<Playlist>();
 const videoTitle = ref('');
+const displayTitle = computed(() => {
+  const media = current.value.media;
+  if (media?.kind === 'local')
+    return media.label || t('common.watchingTogether');
+  if (media?.kind === 'direct') return new URL(media.url).hostname;
+  if (media?.kind === 'age') {
+    const info = ageInfo.value;
+    return info
+      ? `${info.title} · ${info.episodeTitle} · ${info.sourceName}`
+      : `${media.seriesId} · ${t('age.episodeNumber', { episode: media.episode })}`;
+  }
+  return videoTitle.value || media?.bvid;
+});
 const totalSeconds = computed(
   () => (current.value.media?.durationMs ?? 0) / 1000,
 );
@@ -523,7 +554,7 @@ watch(
   () => current.value.media,
   (media) => {
     if (
-      media?.kind !== 'bilibili' ||
+      !isPlatformMedia(media) ||
       !playlist.value?.episodes.some((episode) => sameEpisode(media, episode))
     )
       playlist.value = undefined;
@@ -694,7 +725,7 @@ const transport = new RoomSocket(
         snapshot.epoch !== current.value.epoch ||
         (snapshot.mediaGeneration !== current.value.mediaGeneration &&
           !(
-            incoming?.kind === 'bilibili' &&
+            isPlatformMedia(incoming) &&
             selectedEpisode &&
             sameEpisode(incoming, selectedEpisode)
           ))
@@ -925,6 +956,8 @@ function clearMedia(): void {
   loading.value = false;
   publishing = false;
   streamInfo.value = undefined;
+  ageInfo.value = undefined;
+  videoTitle.value = '';
 }
 function mediaMatches(
   selected: MediaDescriptor | null,
@@ -936,6 +969,10 @@ function mediaMatches(
     Math.abs(selected.durationMs - local.durationMs) > 250
   )
     return false;
+  if (selected.kind === 'direct' && local.kind === 'direct')
+    return selected.url === local.url;
+  if (selected.kind === 'age' && local.kind === 'age')
+    return sameEpisode(selected, local);
   if (selected.kind === 'local' && local.kind === 'local')
     return (
       selected.digest === local.digest && selected.sizeBytes === local.sizeBytes
@@ -1072,8 +1109,8 @@ function showError(value: Message | '', reload = false): void {
   error.value = value;
   errorReload.value = reload;
 }
-async function chooseBilibili(
-  selected: Pick<Episode, 'bvid' | 'part' | 'episodeId'>,
+async function chooseOnline(
+  selected: EpisodeIdentity,
   publishMedia = false,
   quality?: number,
   autoPlay = false,
@@ -1093,40 +1130,61 @@ async function chooseBilibili(
   loading.value = true;
   showError('');
   mediaStatus.value = 'loading';
-  const local = new BilibiliAdapter(
-    video.value,
-    overlay.value,
-    (failure) => {
-      if (adapter === local) showError(failure.text, failure.reload);
-    },
-    () => {
-      if (adapter === local) queueThumbnail();
-    },
-  );
-  adapter = local;
-  danmakuPreferences();
-  void sample();
+  const isAge = 'seriesId' in selected;
+  const onFailure = (failure: HelperError) => {
+    if (generation === selectionGeneration)
+      showError(isAge ? ageError(failure) : failure.text, failure.reload);
+  };
   try {
-    const media = await local.load(
-      selected.bvid,
-      selected.part,
-      signal,
-      quality ?? preferredQuality.value,
-      selected.episodeId,
-    );
-    if (signal.aborted || generation !== selectionGeneration) return;
+    let media: MediaDescriptor;
+    if ('seriesId' in selected) {
+      const local = new AgeAdapter(video.value, onFailure);
+      adapter = local;
+      void sample();
+      media = await local.load(selected, signal);
+      if (signal.aborted || generation !== selectionGeneration) return;
+      if (
+        'durationMs' in selected &&
+        typeof selected.durationMs === 'number' &&
+        Math.abs(selected.durationMs - media.durationMs) > 250
+      )
+        throw new HelperError('media-changed');
+      ageInfo.value = local.mediaInfo;
+    } else {
+      const local = new BilibiliAdapter(
+        video.value,
+        overlay.value,
+        onFailure,
+        () => {
+          if (generation === selectionGeneration) queueThumbnail();
+        },
+      );
+      adapter = local;
+      danmakuPreferences();
+      void sample();
+      media = await local.load(
+        selected.bvid,
+        selected.part,
+        signal,
+        quality ?? preferredQuality.value,
+        selected.episodeId,
+      );
+      if (signal.aborted || generation !== selectionGeneration) return;
+      streamInfo.value = local.mediaInfo;
+    }
     if (publishMedia && !mediaPermitted.value) {
       autoAttempt = '';
       clearMedia();
       void autoLoad();
       return;
     }
-    streamInfo.value = local.mediaInfo;
-    playlist.value =
-      local.mediaInfo?.playlist ?? (autoPlay ? playlist.value : undefined);
-    videoTitle.value = local.mediaInfo?.title ?? selected.bvid;
+    const info = ageInfo.value ?? streamInfo.value;
+    playlist.value = info?.playlist ?? (autoPlay ? playlist.value : undefined);
+    videoTitle.value =
+      info?.title ??
+      ('seriesId' in selected ? selected.seriesId : selected.bvid);
     descriptor.value = media;
-    subscription = local.subscribe(() => {
+    subscription = adapter.subscribe(() => {
       void sample();
     });
     if (publishMedia && mediaPermitted.value) {
@@ -1140,7 +1198,7 @@ async function chooseBilibili(
         reason instanceof HelperError
           ? reason
           : new HelperError('invalid-media');
-      showError(failure.text, failure.reload);
+      showError(isAge ? ageError(failure) : failure.text, failure.reload);
       clearMedia();
       // Platform access failures reach other participants as access_denied readiness.
       mediaStatus.value = failure.status;
@@ -1157,10 +1215,10 @@ async function choose(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement,
     file = input.files?.[0];
   input.value = '';
-  if (file) await loadLocal(file);
+  if (file) await loadNative(file);
 }
-async function loadLocal(
-  file: File,
+async function loadNative(
+  source: File | DirectMedia,
   prepared?: MediaDescriptor,
   publishMedia = false,
 ): Promise<void> {
@@ -1175,12 +1233,24 @@ async function loadLocal(
   adapter = local;
   void sample();
   try {
-    const [digest] = await Promise.all([
-      prepared?.kind === 'local'
-        ? Promise.resolve(prepared.digest)
-        : localFingerprint(file, props.room.roomId, signal),
-      local.load(file, signal),
-    ]);
+    let media: MediaDescriptor;
+    if ('url' in source) {
+      media = await local.loadDirect(source, signal);
+    } else {
+      const [digest] = await Promise.all([
+        prepared?.kind === 'local'
+          ? Promise.resolve(prepared.digest)
+          : localFingerprint(source, props.room.roomId, signal),
+        local.load(source, signal),
+      ]);
+      media = {
+        kind: 'local',
+        fingerprintVersion: 1,
+        digest,
+        sizeBytes: source.size,
+        durationMs: local.getState().durationMs,
+      };
+    }
     if (signal.aborted || generation !== selectionGeneration) return;
     if (publishMedia && !mediaPermitted.value) {
       autoAttempt = '';
@@ -1188,19 +1258,14 @@ async function loadLocal(
       void autoLoad();
       return;
     }
-    descriptor.value = {
-      kind: 'local',
-      fingerprintVersion: 1,
-      digest,
-      sizeBytes: file.size,
-      durationMs: local.getState().durationMs,
-    };
+    descriptor.value = media;
     subscription = local.subscribe(() => {
+      if (media.kind === 'direct' && local.getState().status === 'unsupported')
+        showError(message('media.directFailed'));
       void sample();
     });
     sync.invalidate();
     if (publishMedia && mediaPermitted.value) {
-      const media = descriptor.value;
       publishing = true;
       transport.command({ media });
     }
@@ -1226,26 +1291,34 @@ async function autoLoad(): Promise<void> {
     !transport.connected ||
     !video.value ||
     !overlay.value ||
+    pendingCommand.value ||
     loading.value ||
     descriptor.value
   )
     return;
   const selected = current.value.media;
   if (!selected) return;
-  const key = `${current.value.epoch}:${current.value.mediaGeneration}:${props.helperGeneration ?? 0}`;
+  const helper = isPlatformMedia(selected) ? props.helperGeneration : 0;
+  const key = `${current.value.epoch}:${current.value.mediaGeneration}:${helper ?? 0}`;
   if (autoAttempt === key) return;
   autoAttempt = key;
-  if (selected.kind === 'bilibili') await chooseBilibili(selected);
+  if (isPlatformMedia(selected)) await chooseOnline(selected);
+  else if (selected.kind === 'direct') await loadNative(selected);
   else if (handoff) {
     const file = handoff;
     handoff = undefined;
-    await loadLocal(file, selected);
+    await loadNative(file, selected);
   }
 }
+// A reconnect snapshot can carry a replacement before its command is resolved.
+// Retry after the snapshot is installed, without consuming the attempt while busy.
+watch(pendingCommand, (pending) => {
+  if (!pending) void autoLoad();
+});
 watch(
   () => props.helperGeneration,
   () => {
-    if (current.value.media?.kind === 'bilibili' && !matched.value) {
+    if (isPlatformMedia(current.value.media) && !matched.value) {
       autoAttempt = '';
       void autoLoad();
     }
@@ -1262,9 +1335,12 @@ async function replaceMedia(): Promise<void> {
   if (!selected || !canReplace.value) return;
   replaceOpen.value = false;
   if (selected.media.kind === 'local' && selected.file)
-    await loadLocal(selected.file, selected.media, true);
-  else if (selected.media.kind === 'bilibili')
-    await chooseBilibili(selected.media, true);
+    await loadNative(selected.file, selected.media, true);
+  else if (selected.media.kind === 'direct') {
+    // The picker already decoded a frame. Keep the old player until the room accepts the change.
+    transport.command({ media: selected.media });
+  } else if (isPlatformMedia(selected.media))
+    await chooseOnline(selected.media, true);
 }
 async function selectEpisode(episode: Episode): Promise<void> {
   if (
@@ -1273,10 +1349,10 @@ async function selectEpisode(episode: Episode): Promise<void> {
   )
     return;
   const media = current.value.media;
-  if (media?.kind === 'bilibili' && sameEpisode(media, episode)) return;
+  if (isPlatformMedia(media) && sameEpisode(media, episode)) return;
   const attempt = { episode, phase: 'loading' as const };
   episodeSelection.value = attempt;
-  await chooseBilibili(episode, true, undefined, true);
+  await chooseOnline(episode, true, undefined, true);
   if (!disposed && episodeSelection.value === attempt)
     episodeSelection.value = {
       ...attempt,
@@ -1301,11 +1377,11 @@ async function openMedia(selection?: VideoSelection): Promise<void> {
   if (!canReplace.value) return;
   replaceOpen.value = true;
   await nextTick();
-  await mediaPicker.value?.selectBilibili(selection);
+  await mediaPicker.value?.selectOnline(selection);
 }
 async function selectHistory(selection: HistoryVideo): Promise<void> {
   if (
-    current.value.media?.kind === 'bilibili' &&
+    isPlatformMedia(current.value.media) &&
     sameEpisode(current.value.media, selection)
   )
     return;
@@ -1321,7 +1397,8 @@ const commands = computed<QuickCommand[]>(() => [
           group: 'watch' as const,
           icon: 'screen',
           shortcut: '/video',
-          aliases: 'replace change video bilibili link 更换 替换 视频 链接',
+          aliases:
+            'replace change video bilibili age tv direct link url 更换 替换 视频 链接 直链 动漫',
           disabled: !canReplace.value,
           detail: !canReplace.value ? mediaNote.value : t('commands.videoHint'),
           run: (selection?: VideoSelection) => {
@@ -1463,10 +1540,9 @@ const episodeActions = computed<EpisodeActions>(() => {
   const media = current.value.media;
   return {
     playlist: playlist.value,
-    current:
-      media?.kind === 'bilibili'
-        ? { ...media, title: videoTitle.value }
-        : undefined,
+    current: isPlatformMedia(media)
+      ? { ...media, title: videoTitle.value }
+      : undefined,
     canSelect: canReplace.value,
     note: mediaNote.value || t('episodes.hostHint'),
     unavailable: !media
@@ -1505,7 +1581,7 @@ async function changeQuality(quality: number): Promise<void> {
     return;
   preferredQuality.value = quality;
   if (streamInfo.value.quality === quality) return;
-  await chooseBilibili(selected, false, quality);
+  await chooseOnline(selected, false, quality);
 }
 function hoverSeek(event: PointerEvent): void {
   if (event.pointerType === 'touch') return;
@@ -1737,7 +1813,7 @@ async function sample(): Promise<void> {
   const media = snapshot.media;
   const watchedSelection = `${snapshot.epoch}:${snapshot.mediaGeneration}`;
   if (
-    media?.kind === 'bilibili' &&
+    isPlatformMedia(media) &&
     matched &&
     snapshot.playback.phase === 'playing' &&
     active.value &&
@@ -1748,16 +1824,15 @@ async function sample(): Promise<void> {
     watchedSelection !== lastWatchedSelection
   ) {
     lastWatchedSelection = watchedSelection;
+    const { durationMs: _duration, ...identity } = media;
     emit('watched', {
-      kind: 'bilibili',
-      bvid: media.bvid,
-      cid: media.cid,
-      part: media.part,
-      ...(media.episodeId ? { episodeId: media.episodeId } : {}),
+      ...identity,
       title: videoTitle.value,
       episodeTitle:
+        ageInfo.value?.episodeTitle ??
         playlist.value?.episodes.find((episode) => sameEpisode(media, episode))
-          ?.title ?? '',
+          ?.title ??
+        '',
     });
   }
   // Failed/disposed players can lose native metadata. Unknown timing must stay null on the wire.
@@ -1984,7 +2059,7 @@ onUnmounted(() => {
           <button v-if="errorReload" @click="reload">
             {{ t('common.reload') }}</button
           ><button
-            v-else-if="current.media?.kind === 'bilibili'"
+            v-else-if="current.media && current.media.kind !== 'local'"
             @click="retryMedia"
           >
             {{ t('player.retryVideo') }}</button
@@ -2012,6 +2087,26 @@ onUnmounted(() => {
             ><Icon name="plus" />{{ t('player.matchingVideo') }}</label
           ><small>{{ t('player.filePrivate') }}</small>
         </div>
+        <div
+          v-else-if="
+            mediaStatus === 'mismatch' &&
+            (current.media?.kind === 'age' || current.media?.kind === 'direct')
+          "
+          class="player-state"
+        >
+          <p>
+            {{
+              t(
+                current.media.kind === 'direct'
+                  ? 'media.directChanged'
+                  : 'age.changed',
+              )
+            }}
+          </p>
+          <button class="quiet" @click="retryMedia">
+            {{ t('player.retryVideo') }}
+          </button>
+        </div>
         <div v-else-if="mediaStatus === 'mismatch'" class="player-state">
           <h3>{{ t('player.differentVideo') }}</h3>
           <p>{{ t('player.mismatchHint') }}</p>
@@ -2037,7 +2132,7 @@ onUnmounted(() => {
           />
         </div>
         <div
-          v-else-if="!descriptor && current.media?.kind === 'bilibili'"
+          v-else-if="!descriptor && isPlatformMedia(current.media)"
           class="player-state"
         >
           <Icon name="screen" :size="36" />
@@ -2279,7 +2374,7 @@ onUnmounted(() => {
               <PlayerChoiceMenu
                 v-if="
                   mediaPermitted &&
-                  current.media?.kind === 'bilibili' &&
+                  isPlatformMedia(current.media) &&
                   playlist &&
                   playlist.episodes.length > 1
                 "
@@ -2293,7 +2388,7 @@ onUnmounted(() => {
                 :value="
                   playlist.episodes.findIndex(
                     (episode) =>
-                      current.media?.kind === 'bilibili' &&
+                      isPlatformMedia(current.media) &&
                       sameEpisode(current.media, episode),
                   )
                 "
@@ -2303,7 +2398,7 @@ onUnmounted(() => {
                     label: `${index + 1}. ${episode.title}`,
                     disabled:
                       !canReplace ||
-                      (current.media?.kind === 'bilibili' &&
+                      (isPlatformMedia(current.media) &&
                         sameEpisode(current.media, episode)),
                   }))
                 "
@@ -2418,10 +2513,10 @@ onUnmounted(() => {
     <div ref="details" class="player-details">
       <div class="video-information">
         <div class="video-description">
-          <span class="source-label">{{
-            current.media?.kind === 'local'
+          <span v-if="current.media" class="source-label">{{
+            current.media.kind === 'local'
               ? t('common.localFileLabel')
-              : t('media.bilibiliLabel')
+              : t('media.onlineLabel')
           }}</span>
           <span
             v-if="videoCodec"
@@ -2433,19 +2528,8 @@ onUnmounted(() => {
             }}</span
             ><span aria-hidden="true">{{ videoCodec }}</span>
           </span>
-          <h3
-            :title="
-              videoTitle ||
-              (current.media?.kind === 'local'
-                ? current.media.label || t('common.watchingTogether')
-                : current.media?.bvid)
-            "
-          >
-            {{
-              videoTitle ||
-              (current.media?.kind === 'local'
-                ? current.media.label || t('common.watchingTogether')
-                : current.media?.bvid)
+          <h3 :title="displayTitle">
+            {{ displayTitle
             }}<span v-if="current.media?.kind === 'bilibili'" class="hint">
               · {{ t('player.part', { part: current.media.part }) }}</span
             >

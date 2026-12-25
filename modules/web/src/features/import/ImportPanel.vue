@@ -37,6 +37,8 @@ const identity = useIdentityStore();
 const picker = ref<InstanceType<typeof MediaPicker>>();
 const prepared = ref<MediaDescriptor>();
 const previewTitle = ref('');
+const sourceName = ref('');
+const episodeTitle = ref('');
 const title = ref('');
 const destination = ref<'new' | 'existing'>('new');
 const rooms = ref<RoomSummary[]>([]);
@@ -73,9 +75,22 @@ const mediaText = (media: MediaDescriptor | null | undefined): string =>
     ? t('import.noMedia')
     : media.kind === 'local'
       ? t('common.localFile')
-      : media.episodeId
-        ? `EP${media.episodeId}`
-        : `${media.bvid} · ${t('import.part', { part: media.part })}`;
+      : media.kind === 'direct'
+        ? new URL(media.url).hostname
+        : media.kind === 'age'
+          ? `${t('age.episodeNumber', { episode: media.episode })} · ${t('media.sourceName')} ${media.sourceKey}`
+          : media.episodeId
+            ? `EP${media.episodeId}`
+            : `${media.bvid} · ${t('import.part', { part: media.part })}`;
+const selectionText = computed(() => {
+  const media = prepared.value;
+  if (!media) return '';
+  const label =
+    media.kind === 'age' && sourceName.value && episodeTitle.value
+      ? `${episodeTitle.value} · ${t('media.sourceName')} ${sourceName.value}`
+      : mediaText(media);
+  return previewTitle.value ? `${previewTitle.value} · ${label}` : label;
+});
 const roomFeedback = computed(() => {
   if (listError.value || roomError.value)
     return translate(listError.value || roomError.value);
@@ -150,7 +165,7 @@ watch(
     if (disabled || !input || prefilled || !props.initialImport.selection)
       return;
     prefilled = true;
-    await input.selectBilibili(props.initialImport.selection);
+    await input.selectOnline(props.initialImport.selection);
   },
   { flush: 'post' },
 );
@@ -158,14 +173,16 @@ watch(
 async function preview(): Promise<void> {
   if (locked.value) return;
   prepareError.value = '';
-  const value = await picker.value?.prepare();
+  const value = await picker.value?.prepare('review');
   if (lifecycle.signal.aborted || !value) return;
-  if (value.media.kind !== 'bilibili') {
-    prepareError.value = message('import.bilibiliOnly');
+  if (value.media.kind === 'local') {
+    prepareError.value = message('import.onlineOnly');
     return;
   }
   prepared.value = value.media;
   previewTitle.value = value.title ?? '';
+  sourceName.value = value.sourceName ?? '';
+  episodeTitle.value = value.episodeTitle ?? '';
   await nextTick();
   document.getElementById('import-destination')?.focus();
 }
@@ -244,7 +261,7 @@ onUnmounted(() => {
 <template>
   <section class="import-panel" aria-labelledby="import-title">
     <div class="import-heading">
-      <p class="eyebrow">BILIBILI → OVS</p>
+      <p class="eyebrow">{{ t('media.onlineLabel') }} → OVS</p>
       <h1 id="import-title">{{ t('import.title') }}</h1>
       <FormFeedback :text="t('import.hint')" :announce="false" />
     </div>
@@ -267,18 +284,14 @@ onUnmounted(() => {
       <MediaPicker
         v-show="!prepared"
         ref="picker"
-        bilibili-only
+        online-only
         room-id="import"
         :disabled="locked"
       />
       <FormFeedback
         v-if="prepared"
         class="import-media"
-        :text="
-          previewTitle
-            ? `${previewTitle} · ${mediaText(prepared)}`
-            : mediaText(prepared)
-        "
+        :text="selectionText"
         :announce="false"
       />
       <FormFeedback v-else :text="translate(prepareError)" tone="error" />
@@ -472,7 +485,7 @@ onUnmounted(() => {
       <FormFeedback
         :text="
           t('import.confirmVideo', {
-            video: previewTitle || mediaText(pending.media),
+            video: selectionText,
           })
         "
         :announce="false"

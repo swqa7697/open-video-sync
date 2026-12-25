@@ -5,6 +5,12 @@ on:
     branches:
       - main
       - dev
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Release tag on main to warm shared caches
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,66 +21,255 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      checks: ${{ steps.plan.outputs.checks }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: actions/setup-go@v6
-        with:
+        with: &planner-go
           go-version: stable
           check-latest: true
-          cache-dependency-path: |
-            modules/sync/go.sum
-            scripts/go.sum
+          cache-dependency-path: scripts/go.sum
       - name: Select validation mode
         id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: make ci-plan
+      - run: git diff --exit-code HEAD
+
+  build:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.checks).build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        id: go
+        with: &go
+          go-version: stable
+          check-latest: true
+          cache: false
+      # make install downloads both modules once before the test jobs start.
+      - uses: actions/cache@v5
+        with: &modules
+          path: ~/go/pkg/mod
+          key: go-modules-${{ hashFiles('modules/sync/go.sum', 'scripts/go.sum') }}
+          restore-keys: go-modules-
+      # Race, production and normal builds produce different compiler objects.
+      - uses: actions/cache@v5
+        with: &compiler
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ env.GO_CACHE_TARGET || github.job }}-${{ hashFiles('modules/sync/go.sum', 'scripts/go.sum') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-go-${{ steps.go.outputs.go-version }}-${{ env.GO_CACHE_TARGET || github.job }}-
       - uses: actions/setup-node@v6
-        if: steps.plan.outputs.mode == 'full'
-        with:
+        with: &node
           node-version-file: .node-version
       - uses: pnpm/action-setup@v4
-        if: steps.plan.outputs.mode == 'full'
-        with:
+        with: &pnpm
           version: latest
+          cache: true
+          cache_dependency_path: modules/web/pnpm-lock.yaml
       - uses: astral-sh/setup-uv@v10.3.3
-        if: steps.plan.outputs.mode == 'full'
+        with:
+          enable-cache: false
       - run: make install
-        if: steps.plan.outputs.mode == 'full'
-      - run: make check
-        if: steps.plan.outputs.mode == 'full'
-      - run: make test test-race
-        if: steps.plan.outputs.mode == 'full'
-      - run: pnpm --dir modules/web exec playwright install --with-deps chromium firefox
-        if: steps.plan.outputs.mode == 'full'
-      - run: make test-e2e
-        if: steps.plan.outputs.mode == 'full'
+      - run: git diff --exit-code HEAD
+      # The common parent is modules/. Keep the exact embedded assets and the
+      # matching server together, including when only failed jobs are rerun.
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: application-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            modules/helper/dist
+            modules/sync/internal/helper/dist
+            modules/sync/internal/web/dist
+            modules/sync/build/ovs
+          retention-days: 7
+          if-no-files-found: error
+
+  checks:
+    needs: [plan, build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode != 'release' &&
+      (needs.build.result == 'success' || !fromJSON(needs.plan.outputs.checks).build)
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.checks).jobs }}
+    name: ${{ matrix.name }}
+    env:
+      GO_CACHE_TARGET: ${{ matrix.name == 'format-check' && 'check' || matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        id: go
+        with: *go
+      - uses: actions/cache/restore@v5
+        if: needs.build.result == 'success'
+        with: *modules
+      - uses: actions/cache@v5
+        with: *compiler
+      - uses: actions/setup-node@v6
+        if: &frontend matrix.name == 'check' || matrix.name == 'format-check'
+        with: *node
+      - uses: pnpm/action-setup@v4
+        if: *frontend
+        with: *pnpm
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: *frontend
+        with:
+          cache-dependency-glob: tidy.sh
+      - run: pnpm --dir modules/web install --frozen-lockfile
+        if: *frontend
+      # The import-spacing check resolves the helper's generated release.json.
+      - run: make helper-build
+        if: matrix.name == 'format-check'
+      - uses: actions/download-artifact@v8
+        if: needs.build.result == 'success' && (matrix.name == 'check' || contains(matrix.targets, 'test-sync'))
+        with: &application
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: modules
+      # Make normally rebuilds these phony prerequisites for local development.
+      - name: Run ${{ matrix.targets }}
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          set -euo pipefail
+          read -r -a targets <<< "$TARGETS"
+          # Populate the normal and race compiler caches without running tests.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$TARGETS" == test-* ]]; then
+            export GOFLAGS='-c -o=/dev/null'
+          fi
+          # Run independent targets even after a failure and return a failing status.
+          make --keep-going --old-file=web-build --old-file=helper-build "${targets[@]}"
+      - run: git diff --exit-code HEAD
+
+  browser:
+    needs: [plan, build]
+    if: fromJSON(needs.plan.outputs.checks).browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: *node
+      - uses: pnpm/action-setup@v4
+        with: *pnpm
+      - run: pnpm --dir modules/web install --frozen-lockfile
+      - run: pnpm --dir modules/web exec playwright install --with-deps --only-shell chromium firefox
+      - uses: actions/download-artifact@v8
+        with: *application
+      - run: chmod +x modules/sync/build/ovs
+      - run: pnpm --dir modules/web run test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - run: git diff --exit-code HEAD
       - name: Upload browser failure evidence
-        if: failure() && steps.plan.outputs.mode == 'full'
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: browser-failures-${{ github.run_id }}-${{ github.run_attempt }}
+          name: browser-failures-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: .misc/e2e/results
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
-          archive: true
-      - run: make image image-smoke
-        if: steps.plan.outputs.mode == 'full'
-      - run: make proxy-smoke
-        if: steps.plan.outputs.mode == 'full'
-      - run: git diff --exit-code
-        if: steps.plan.outputs.mode == 'full'
-      - name: Record validation result
-        if: steps.plan.outputs.mode == 'full'
-        run: make ci-finish
+
+  image:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.checks).image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          check-latest: true
+          cache-dependency-path: |
+            scripts/go.mod
+            scripts/go.sum
+      - uses: actions/setup-node@v6
+        with: *node
+      - uses: docker/setup-buildx-action@v4
+      - name: Read image metadata
+        id: metadata
+        run: |
+          set -euo pipefail
+          info="$(node scripts/versions.mjs build-info)"
+          echo "info=$info" >> "$GITHUB_OUTPUT"
+          echo "image=$(jq -r .image <<< "$info")" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/Dockerfile
+          pull: true
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.metadata.outputs.image }}
+          build-args: |
+            OVS_BUILD_INFO=${{ steps.metadata.outputs.info }}
+          cache-from: type=gha,scope=ovs
+          cache-to: type=gha,scope=ovs,mode=max,ignore-error=${{ github.event_name == 'pull_request' }}
+      - run: go -C scripts build ./image-smoke ./proxy-smoke
+        if: github.event_name == 'workflow_dispatch'
+      - run: make image-smoke proxy-smoke
+        if: github.event_name == 'pull_request'
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}
+      - run: git diff --exit-code HEAD
+
+  result:
+    name: CI result
+    needs: [plan, build, checks, browser, image]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every selected job to pass
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          jq -e '
+            def expected(enabled): if enabled then "success" else "skipped" end;
+            .plan.result == "success" and
+            (.plan.outputs.mode as $mode | (.plan.outputs.checks | fromjson) as $c |
+              (["full", "partial", "release"] | index($mode) != null) and
+              .build.result == expected($c.build) and
+              .checks.result == expected($mode != "release") and
+              .browser.result == expected($c.browser) and
+              .image.result == expected($c.image))
+          ' <<< "$JOBS"
+      - uses: actions/checkout@v6
+        if: needs.plan.outputs.mode == 'full'
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        if: needs.plan.outputs.mode == 'full'
+        with: *planner-go
+      # Recheck the event merge and bind the record to this attempt, including
+      # partial reruns. Only the initial planner can request release evidence.
+      - name: Record full validation
+        if: needs.plan.outputs.mode == 'full'
+        run: make ci-plan ci-finish
       - name: Upload full validation record
-        if: steps.plan.outputs.mode == 'full'
+        if: needs.plan.outputs.mode == 'full'
         uses: actions/upload-artifact@v7
         with:
           name: full-ci-${{ github.run_id }}-${{ github.run_attempt }}

@@ -21,7 +21,7 @@ make dev
 Open <http://127.0.0.1:8080>. Local data stays in ignored `data/`.
 For frontend hot reload, run `make dev-web` in another terminal and open <http://127.0.0.1:5173> or <http://localhost:5173>.
 The development proxy forwards API, health, and WebSocket requests to Go. Keep the default backend public origin.
-Install the Bilibili helper from the frontend development page and reload; the helper is scoped to that exact origin.
+Install the online playback helper from the frontend development page and reload; the helper is scoped to that exact origin.
 
 Run `make help` for all commands. `make format` changes files; `make check` runs read-only format, lint, and type checks.
 The root `.prettierrc` defines shared formatting for JavaScript, TypeScript, Vue, Bash, documentation, and configuration.
@@ -77,31 +77,55 @@ make test test-race
 make build
 ```
 
+For a single module, run `make test-sync`, `make test-web`, `make test-helper`, or `make test-scripts`.
+Use `make test-sync-race` or `make test-scripts-race` for the corresponding Go race tests.
+
 For browser behavior, install Playwright browsers with `make browser-install`, then run `make test-e2e`.
-Browser journeys use up to four workers locally and two in CI, bounded by available CPUs, with a fresh application instance and database for each test. CI retains browser failure screenshots and traces for seven days.
+Browser journeys use up to four workers locally and two per CI shard, bounded by available CPUs, with a fresh application instance and database for each test. CI retains browser failure screenshots and traces for seven days.
 Set `OVS_E2E_PORT` to choose the first worker port when running another suite at the same time; the default is 18080.
 Use observable state or explicit response gates instead of sleeps. Keep timer boundaries in fake-clock tests.
 The routine suite captures screenshots on failure and retains failure traces.
 Run optional decoded-frame and control-latency trials separately with `make test-e2e-measure`.
 Container checks use `make image image-smoke`; reverse-proxy checks use `make proxy-smoke`.
 See [deployment validation](deploy/README.md#remote-deployment-validation) and [network checks](tests/network/README.md) for specialized checks.
-Routine tests remain offline. Live Bilibili and actual-network checks require separate validation.
+Routine tests remain offline. Validate each online video source and real network conditions separately.
 Retain implementation evidence under ignored `.misc/`. Local results do not establish hosted CI success.
 
-### Bilibili test data
+### Pull request checks
 
-Tracked tests, shared contract fixtures, and smoke clients use invented Bilibili metadata.
+The `plan` job compares the test merge with the PR base. For PRs into `dev`, `partial` mode runs the checks affected by the combined diff.
+Documentation-only changes run formatting checks. The `check` job runs static checks and the selected web and helper tests.
+The `go-test` and `go-race` jobs each run the selected sync and scripts tests. CI skips both jobs when neither Go module needs tests.
+Changes to shared helper exports also run web tests. Runtime changes exercise the combined application in four Playwright shards and run image and Caddy smoke checks.
+Unit-test-only changes skip browser and container checks. Shared build inputs, CI changes and unrecognized paths trigger `full` mode.
+
+The build job shares one production binary and its generated assets with the checks and browser shards. The container job builds independently from the Dockerfile.
+Use `CI result` as the required check. It verifies that every selected job passed.
+Only a successful full run can publish reusable validation evidence. PRs into `main` require full validation unless the release metadata check verifies a matching full run.
+
+### Shared build caches
+
+Pushing a new `vYYYY-MM-DD` release tag starts a cache build on `main`. The tag must point to the commit selected on `main`.
+GitHub isolates caches saved by tag and PR runs. Running the build on the default branch lets PRs into both `dev` and `main` restore the shared caches.
+The build warms the pnpm store, Go modules, Go compiler caches (including race builds), and Docker layers. It runs static checks and compiles the Go tests without executing them.
+PRs that need the application still build it from the tested merge. Cache misses fall back to normal builds.
+The cache build does not publish an image or produce release validation evidence.
+
+### Online video test data
+
+Tracked tests, shared contract fixtures, and smoke clients use synthetic metadata for online video sources.
 Use format-valid `BV1TESTaaaaa`-style values and decimal IDs from the synthetic `9000000000001` series.
-These values are test conventions, not identifiers reserved by Bilibili. Never resolve them against the platform.
+These values are test conventions, not identifiers reserved by the video sites. Never resolve them against the platform.
 Keep malformed and numeric-boundary cases where validation needs them.
 Parser and security tests retain canonical platform domains and URL shapes with synthetic resource IDs.
 Use invented titles, including long Chinese text for layout coverage, and generate media bytes locally.
-The Bilibili browser journeys execute the adapter and bundled helper with intercepted platform requests; they do not prove live platform compatibility.
+The online browser journeys execute the adapters and bundled helper with intercepted platform requests. They do not prove live platform compatibility.
+The [AGE TV journey](tests/e2e/age.spec.ts) uses synthetic HLS. Verify live playback separately with the installed helper and each participant’s own access.
 
-There is currently no automated live-Bilibili runner or live CI job.
+There is currently no automated runner or CI job for live Bilibili playback with danmaku.
 If both local development and CI need live coverage, use a separate, explicitly enabled runner with this input contract:
 
-- Read selections from `OVS_LIVE_BILIBILI_CASES_FILE`, pointing to an untracked JSON file such as `.misc/live-bilibili/cases.json`.
+- Set `OVS_LIVE_BILIBILI_CASES_FILE` to the path of an untracked JSON file such as `.misc/live-bilibili/cases.json`.
   Track only the schema and an empty example; supply each case's alias, selection, and expected access outcome outside Git.
 - Use the same runner locally and in a manually dispatched CI workflow.
   Inject case data through a repository secret and write the input file under ignored `.misc/` for the job.
@@ -117,7 +141,10 @@ If both local development and CI need live coverage, use a separate, explicitly 
 
 ## Release preparation
 
-Use the repository's [release-pr](.agents/skills/release-pr/SKILL.md) instructions.
-Version bump targets change `versions.toml` without staging, committing, or pushing.
+Merge development changes into `dev` through topic PRs. CI rejects PRs into `main` from any source except this repository's `dev` branch.
+Follow [release-pr](.agents/skills/release-pr/SKILL.md) to open or reuse the `dev` to `main` PR before bumping versions.
+Only reviewed CI fixes and the approved release commit for that PR may go directly to `dev`.
+Version bump targets run only on `dev` and change `versions.toml` without staging, committing, or pushing.
+`make release-commit` requires local `dev` to match `origin/dev` before committing and pushing.
 Keep module versions independent. Publish changelog entries under date-only headings, `## [YYYY-MM-DD]`, with the newest release first.
 `make release-tag` uses that newest entry's date as the annotated tag, `vYYYY-MM-DD`, and includes only that entry's notes. Tagging requires a separate request and confirmation on clean, current `main`.

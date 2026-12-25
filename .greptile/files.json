@@ -1,0 +1,100 @@
+{
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "description": "Repository boundaries, module ownership, storage guarantees, validation policy and release conventions."
+    },
+    {
+      "path": "specs/PRD.md",
+      "description": "User-visible room permissions, playback, history, local preferences, keyboard interaction and self-hosting requirements.",
+      "scope": [
+        "modules/web/src/**",
+        "modules/sync/internal/rooms/**",
+        "modules/sync/internal/history/**",
+        "specs/DESIGN.md",
+        "specs/WIRE.md",
+        "CHANGELOG.md"
+      ]
+    },
+    {
+      "path": "specs/DESIGN.md",
+      "description": "Technical contracts for room lifecycle, synchronization, helper trust, SQLite, personal history and cross-tab imports.",
+      "scope": [
+        "modules/sync/**",
+        "modules/web/src/App.vue",
+        "modules/web/src/features/import/**",
+        "modules/web/src/features/import-handoff/**",
+        "modules/web/src/features/history/**",
+        "modules/web/src/features/media/**",
+        "modules/web/src/features/player/**",
+        "modules/web/src/features/rooms/**",
+        "modules/web/src/player/**",
+        "modules/web/src/stores/**",
+        "modules/web/src/sync/**",
+        "modules/web/src/transport/**",
+        "modules/helper/**",
+        "specs/PRD.md",
+        "specs/WIRE.md"
+      ]
+    },
+    {
+      "path": "specs/WIRE.md",
+      "description": "HTTP and WebSocket shapes, descriptor bounds, retry order, readiness and per-connection sequences. DESIGN section 10.5 covers personal history endpoints.",
+      "scope": [
+        "modules/sync/internal/contracts/**",
+        "modules/sync/internal/transport/**",
+        "modules/sync/internal/rooms/**",
+        "modules/web/src/App.vue",
+        "modules/web/src/transport/**",
+        "modules/web/src/features/import-handoff/**",
+        "scripts/internal/smoke/**",
+        "specs/DESIGN.md"
+      ]
+    },
+    {
+      "path": "modules/sync/sql/schema.sql",
+      "description": "Complete fresh database definition for comparison with upgraded databases and storage queries.",
+      "scope": [
+        "modules/sync/internal/storage/**",
+        "modules/sync/sql/embed.go",
+        "modules/sync/sql/migrations/**"
+      ]
+    },
+    {
+      "path": "modules/helper/README.md",
+      "description": "Instance-scoped launcher, browser bridge operations, generated metadata, media delivery limits and shared package exports.",
+      "scope": [
+        "modules/helper/**",
+        "modules/sync/internal/helper/**",
+        "modules/web/dev-server.ts",
+        "modules/web/src/player/bilibili/**",
+        "modules/web/src/features/import/**",
+        "modules/web/src/features/media/HelperNotice.vue"
+      ]
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "description": "Development origins, build order, toolchain, offline validation, deployment migrations and release preparation.",
+      "scope": [
+        "Makefile",
+        "tidy.sh",
+        ".github/workflows/**",
+        "scripts/**",
+        "modules/*/package.json",
+        "modules/web/dev-server.ts",
+        "modules/web/vite.config.ts",
+        "versions.toml"
+      ]
+    },
+    {
+      "path": "deploy/README.md",
+      "description": "Operator-facing SSH, image selection, data preservation, upgrade ordering, proxy modes and health checks.",
+      "scope": [
+        "deploy/**",
+        "scripts/deploy/**",
+        "scripts/*-smoke/**",
+        "Makefile"
+      ]
+    }
+  ]
+}

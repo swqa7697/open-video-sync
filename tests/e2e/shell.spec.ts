@@ -12,6 +12,7 @@ import {
   createLocalRoom,
   dismissHelper,
   expectFittedPlayer,
+  installLocalHelper,
   invitationLink,
   observePageKeyboard,
   openAppPanel,
@@ -20,6 +21,10 @@ import {
   settings,
 } from './flows';
 import { decodedFrame, generatedVideo } from './media';
+
+test.beforeEach(async ({ page }) => {
+  await installLocalHelper(page);
+});
 
 async function expectHeaderFits(page: Page): Promise<void> {
   const header = page.getByRole('banner');
@@ -196,7 +201,6 @@ test('independent identities manage a private room over direct HTTP', async ({
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
     await expect(page.getByRole('main')).toHaveCSS('outline-style', 'none');
-    await dismissHelper(page);
     const firstIdentity = await (await page.request.get('/api/v1/me')).json();
     await page.locator('.profile-button').click();
     await page.getByLabel('Display name (optional)').fill('<b>Alice 😀</b>');
@@ -515,7 +519,6 @@ test('independent identities manage a private room over direct HTTP', async ({
       'paused',
     );
     await page.reload();
-    await dismissHelper(page);
     await expect(page.locator('#local-volume')).toHaveValue('0.6');
     expect(
       await page.locator('video').evaluate((v: HTMLVideoElement) => v.muted),
@@ -562,6 +565,14 @@ test('independent identities manage a private room over direct HTTP', async ({
     await expect(page.locator('#bilibili-url')).toBeFocused();
     await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
     await expect(page.locator('#bilibili-part')).toHaveValue('2');
+    const sources = page.getByRole('button', { name: 'Supported sources' });
+    await sources.press('Enter');
+    await expect(
+      page.getByRole('dialog', { name: 'Supported sources' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sources).toBeFocused();
+    await expect(page.locator('#bilibili-url')).toHaveValue('BV1TESTaaaaa');
     await page.keyboard.press('Escape');
     const unchangedMedia = await (
       await page.request.get(`/api/v1${new URL(roomURL).pathname}`)
@@ -598,7 +609,7 @@ test('independent identities manage a private room over direct HTTP', async ({
     expect(await invitationLink(page)).toBe(inviteURL);
     interrupted = false;
     await other
-      .getByRole('dialog', { name: 'Set up Bilibili playback', exact: true })
+      .getByRole('dialog', { name: 'Set up online playback', exact: true })
       .getByRole('button', { name: 'Reload page', exact: true })
       .click();
     await dismissHelper(other);
@@ -977,8 +988,8 @@ test('independent identities manage a private room over direct HTTP', async ({
       page.getByLabel('Invitation link', { exact: true }),
     ).not.toHaveValue(inviteURL);
     await page.keyboard.press('Escape');
+    await installLocalHelper(outside);
     await outside.goto('/');
-    await dismissHelper(outside);
     expect(
       (
         await outsider.request.get(
@@ -1090,7 +1101,6 @@ test('responsive room layouts preserve controls and contrast at enlarged text si
     await expect(page.locator('header [role="status"]')).toHaveText(
       'Server: ready',
     );
-    await dismissHelper(page);
     await page.locator('.profile-button').click();
     await page.getByLabel('Display name (optional)').fill('<b>Alice 😀</b>');
     await page.getByRole('button', { name: 'Save name', exact: true }).click();
@@ -1194,9 +1204,7 @@ test('responsive room layouts preserve controls and contrast at enlarged text si
             );
           })
           .toBeLessThanOrEqual(1);
-        await page
-          .getByRole('button', { name: 'Bilibili', exact: true })
-          .click();
+        await page.getByRole('button', { name: 'Online', exact: true }).click();
       }
       await expect(page.locator('.repo-star-count')).toBeVisible();
       expect(
@@ -1264,8 +1272,8 @@ test('responsive room layouts preserve controls and contrast at enlarged text si
       .click();
     const other = await guest.newPage();
     other.on('pageerror', (error) => failures.push(error.message));
+    await installLocalHelper(other);
     await other.goto(await invitationLink(page));
-    await dismissHelper(other);
     await expect(
       other.getByRole('heading', {
         name: 'Responsive watch party',
@@ -1467,7 +1475,6 @@ test('settings groups local preferences and separates build identity from packag
   page,
 }) => {
   await page.goto('/');
-  await dismissHelper(page);
   const trigger = page.getByRole('button', { name: 'Settings', exact: true });
   const menu = page.getByRole('menu', { name: 'Settings', exact: true });
   const about = page.getByRole('dialog', { name: 'About', exact: true });
@@ -1670,7 +1677,6 @@ test('settings groups local preferences and separates build identity from packag
     expect((await page.getByRole('main').boundingBox())!.y).toBe(mainTop);
   }
   await page.reload();
-  await dismissHelper(page);
   await expect(page.locator('#toast-region')).toHaveAttribute(
     'data-position',
     'center',
@@ -1703,7 +1709,6 @@ test('appearance defaults to dark and preserves manual local choices', async ({
   const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
-  await dismissHelper(page);
   await expect(
     page.getByRole('heading', { name: 'Start a watch party' }),
   ).toBeVisible();
@@ -1757,7 +1762,6 @@ test('appearance defaults to dark and preserves manual local choices', async ({
   await expect(dialog).toHaveCount(0);
   await expect(appearance).toBeFocused();
   await page.reload();
-  await dismissHelper(page);
   await expect.poll(background).toBe(light);
   await openAppearance();
   await expect(
@@ -1781,7 +1785,6 @@ test('appearance defaults to dark and preserves manual local choices', async ({
   const teal = await accent();
   await page.keyboard.press('Escape');
   await page.reload();
-  await dismissHelper(page);
   await expect.poll(accent).toBe(teal);
   await openAppearance();
   await expect(page.getByRole('radio', { name: 'Quiet teal' })).toBeChecked();
@@ -1832,7 +1835,6 @@ test('appearance defaults to dark and preserves manual local choices', async ({
       invalid,
     );
     await page.reload();
-    await dismissHelper(page);
     await expect.poll(background).toBe(dark);
     await openAppearance();
     await expect(
@@ -1850,7 +1852,6 @@ test('appearance defaults to dark and preserves manual local choices', async ({
     };
   });
   await page.reload();
-  await dismissHelper(page);
   await openAppearance();
   await page.getByRole('radio', { name: 'Light', exact: true }).check();
   await expect.poll(background).toBe(light);
@@ -1893,16 +1894,8 @@ test.describe('interface language', () => {
         window.dispatchEvent(new Event('languagechange'));
       }, values);
     };
-    const dismissChineseHelper = async () => {
-      await expect(
-        page.getByRole('complementary', { name: '播放助手' }),
-      ).not.toContainText('正在检查', { timeout: 8000 });
-      const later = page.getByRole('button', { name: '稍后', exact: true });
-      if (await later.isVisible()) await later.click();
-    };
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
-    await dismissChineseHelper();
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page).toHaveTitle('一起观看 · Open Video Sync');
     await expect(page.locator('header [role="status"]')).toHaveText(
@@ -1923,7 +1916,6 @@ test.describe('interface language', () => {
     );
     await expect(page.getByLabel('Room name', { exact: false })).toBeVisible();
     await page.reload();
-    await dismissHelper(page);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await systemLanguage(['zh-HK']);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -2013,7 +2005,6 @@ test.describe('interface language', () => {
       await other.close();
     }
     await page.reload();
-    await dismissChineseHelper();
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await page.addInitScript(() => {
       Storage.prototype.getItem = () => {
@@ -2024,7 +2015,6 @@ test.describe('interface language', () => {
       };
     });
     await page.reload();
-    await dismissChineseHelper();
     await language();
     await page.locator('input[name="language"][value="en"]').check();
     await expect(

@@ -9,6 +9,7 @@
   "exports": {
     "./bridge-json": "./bridge-json.js",
     "./release": "./dist/release.json",
-    "./media-codecs": "./media-codecs.js"
+    "./media-codecs": "./media-codecs.js",
+    "./age-sites": "./age-sites.js"
   }
 }

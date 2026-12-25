@@ -17,6 +17,26 @@ export type PlaybackCommand =
   | { action: 'seek'; positionMs: number }
   | { action: 'rate'; rate: number };
 
+export type OnlineIdentity =
+  | {
+      kind: 'bilibili';
+      bvid: string;
+      episodeId?: string;
+      cid: string;
+      part: number;
+    }
+  | {
+      kind: 'age';
+      seriesId: string;
+      sourceKey: string;
+      episode: number;
+    };
+
+export interface DirectSelection {
+  kind: 'direct';
+  url: string;
+}
+
 export type MediaDescriptor =
   | {
       kind: 'local';
@@ -26,14 +46,17 @@ export type MediaDescriptor =
       durationMs: number;
       label?: string;
     }
-  | {
-      kind: 'bilibili';
-      bvid: string;
-      episodeId?: string;
-      cid: string;
-      part: number;
-      durationMs: number;
-    };
+  | (DirectSelection & { durationMs: number })
+  | (OnlineIdentity & { durationMs: number });
+
+export function isPlatformMedia(
+  media: MediaDescriptor | null | undefined,
+): media is Extract<MediaDescriptor, { kind: 'bilibili' | 'age' }> {
+  return media?.kind === 'bilibili' || media?.kind === 'age';
+}
+
+export type DirectMedia = Extract<MediaDescriptor, { kind: 'direct' }>;
+export type AgeMedia = Extract<MediaDescriptor, { kind: 'age' }>;
 
 const maxDurationMs = 604_800_000;
 const maxFileBytes = 17_592_186_044_416;
@@ -58,7 +81,11 @@ function shape(value: Record<string, unknown>, fields: string[]): void {
   }
 }
 
-function text(value: unknown, maxCodepoints: number, maxBytes: number): string {
+export function boundedText(
+  value: unknown,
+  maxCodepoints: number,
+  maxBytes: number,
+): string {
   if (typeof value !== 'string') return invalid();
   const points = Array.from(value);
   if (
@@ -122,7 +149,7 @@ export function decodePlaybackCommand(value: unknown): PlaybackCommand {
 export function decodeProfilePatch(value: unknown): ProfilePatch {
   const input = object(value);
   shape(input, ['displayName']);
-  return { displayName: text(input.displayName, 48, 192) };
+  return { displayName: boundedText(input.displayName, 48, 192) };
 }
 
 export function decodeRoomSettings(value: unknown): RoomSettings {
@@ -142,11 +169,33 @@ export function decodeRoomSettings(value: unknown): RoomSettings {
   return settings;
 }
 
+export const maxDirectURLBytes = 8192;
+
+// Keep the exact signed text on the wire. URL is for validation and display only.
+export function parseDirectURL(value: unknown): URL {
+  const raw = boundedText(value, maxDirectURLBytes, maxDirectURLBytes);
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(raw)?.[1];
+  if (
+    !authority ||
+    authority.includes('@') ||
+    /[\s\\]/u.test(raw) ||
+    !URL.canParse(raw)
+  )
+    return invalid();
+  return new URL(raw);
+}
+
 // Input is a decoded JSON value. HTTP/WS transport owns raw message limits.
 // Outbound serializers must use this returned allowlist rather than input objects.
 export function decodeMedia(value: unknown): MediaDescriptor {
   const input = object(value);
   const durationMs = integer(input.durationMs, 1, maxDurationMs);
+  if (input.kind === 'direct') {
+    shape(input, ['kind', 'url', 'durationMs']);
+    if (typeof input.url !== 'string') return invalid();
+    parseDirectURL(input.url);
+    return { kind: 'direct', url: input.url, durationMs };
+  }
   if (input.kind === 'local') {
     const fields = [
       'kind',
@@ -156,12 +205,12 @@ export function decodeMedia(value: unknown): MediaDescriptor {
       'durationMs',
     ];
     const label = Object.hasOwn(input, 'label')
-      ? text(input.label, 120, 480)
+      ? boundedText(input.label, 120, 480)
       : undefined;
     if (label !== undefined) fields.push('label');
     shape(input, fields);
     if (input.fingerprintVersion !== 1) return invalid();
-    const digest = text(input.digest, 64, 64);
+    const digest = boundedText(input.digest, 64, 64);
     if (!/^[a-f0-9]{64}$/.test(digest)) return invalid();
     const media: MediaDescriptor = {
       kind: 'local',
@@ -173,16 +222,38 @@ export function decodeMedia(value: unknown): MediaDescriptor {
     if (label !== undefined) media.label = label;
     return media;
   }
+  const { durationMs: _, ...selection } = input;
+  return { ...decodeOnlineIdentity(selection), durationMs };
+}
+
+// Only platform identifiers can enter personal history.
+export function decodeOnlineIdentity(value: unknown): OnlineIdentity {
+  const input = object(value);
+  if (input.kind === 'age') {
+    shape(input, ['kind', 'seriesId', 'sourceKey', 'episode']);
+    const seriesId = boundedText(input.seriesId, 15, 15);
+    const sourceKey = boundedText(input.sourceKey, 32, 32);
+    if (
+      !/^[1-9][0-9]{0,14}$/.test(seriesId) ||
+      !/^[a-z][a-z0-9_-]{0,31}$/.test(sourceKey)
+    )
+      return invalid();
+    return {
+      kind: 'age',
+      seriesId,
+      sourceKey,
+      episode: integer(input.episode, 1, 10_000),
+    };
+  }
   if (input.kind === 'bilibili') {
     const episodeId = Object.hasOwn(input, 'episodeId')
-      ? text(input.episodeId, 15, 15)
+      ? boundedText(input.episodeId, 15, 15)
       : undefined;
     shape(input, [
       'kind',
       'bvid',
       'cid',
       'part',
-      'durationMs',
       ...(episodeId !== undefined ? ['episodeId'] : []),
     ]);
     if (
@@ -190,8 +261,8 @@ export function decodeMedia(value: unknown): MediaDescriptor {
       (!/^[1-9][0-9]{0,14}$/.test(episodeId) || input.part !== 1)
     )
       return invalid();
-    const bvid = text(input.bvid, 12, 12);
-    const cid = text(input.cid, 20, 20);
+    const bvid = boundedText(input.bvid, 12, 12);
+    const cid = boundedText(input.cid, 20, 20);
     if (!/^BV[1-9A-HJ-NP-Za-km-z]{10}$/.test(bvid)) {
       return invalid();
     }
@@ -202,7 +273,6 @@ export function decodeMedia(value: unknown): MediaDescriptor {
       ...(episodeId !== undefined ? { episodeId } : {}),
       cid,
       part: integer(input.part, 1, 10_000),
-      durationMs,
     };
   }
   return invalid();

@@ -4,6 +4,7 @@ import {
   type PlayerAdapter,
   type PlayerObservation,
 } from '../adapters/local';
+import { NetworkSampler } from '../network';
 import type { PlayerStatistics } from '../statistics';
 import { exact, HelperBridge, HelperError, object } from './bridge';
 import { DanmakuRenderer, decodeComments } from './danmaku';
@@ -53,7 +54,7 @@ export class BilibiliAdapter implements PlayerAdapter {
   private loading = true;
   private failure: HelperError | undefined;
   private readonly generation = 1;
-  private networkSample: { bytes: number; at: number } | undefined;
+  private readonly network = new NetworkSampler();
   private readonly thumbnails = new BilibiliThumbnails(
     this.bridge,
     this.generation,
@@ -218,44 +219,13 @@ export class BilibiliAdapter implements PlayerAdapter {
       if (track.index === 0) snapshot.videoSegment = progress;
       else snapshot.audioSegment = progress;
     }
-    try {
-      const reply = object(
-        await this.bridge.call('statistics', {
-          handle: info.handle,
-          generation: this.generation,
-        }),
-      );
-      this.assertOwned();
-      exact(reply, ['downloadedBytes', 'sampledAtMs']);
-      const bytes =
-        typeof reply.downloadedBytes === 'number' &&
-        Number.isSafeInteger(reply.downloadedBytes) &&
-        reply.downloadedBytes >= 0
-          ? reply.downloadedBytes
-          : undefined;
-      const at =
-        typeof reply.sampledAtMs === 'number' &&
-        Number.isFinite(reply.sampledAtMs) &&
-        reply.sampledAtMs <= Number.MAX_SAFE_INTEGER &&
-        reply.sampledAtMs >= 0
-          ? reply.sampledAtMs
-          : undefined;
-      if (bytes === undefined || at === undefined)
-        throw new HelperError('invalid-reply');
-      const previous = this.networkSample;
-      this.networkSample = { bytes, at };
-      if (
-        previous &&
-        at > previous.at &&
-        at - previous.at <= 3000 &&
-        bytes >= previous.bytes
-      )
-        snapshot.downloadBytesPerSecond =
-          ((bytes - previous.bytes) * 1000) / (at - previous.at);
-    } catch {
-      this.assertOwned();
-      this.networkSample = undefined;
-    }
+    await this.network.sample(
+      snapshot,
+      this.bridge,
+      info.handle,
+      this.generation,
+    );
+    this.assertOwned();
     return snapshot;
   }
   async drawThumbnail(

@@ -358,7 +358,9 @@ test('loaded episode metadata reaches the room sidebar through the player slot',
     await flushPromises();
     expect((input.element as HTMLInputElement).value).toBe('');
     await input.setValue('@');
-    expect(wrapper.get('.command-empty').text()).toContain('Bilibili');
+    expect(wrapper.get('.command-empty').text()).toContain(
+      'only available for online videos',
+    );
   } finally {
     wrapper.unmount();
     for (const name of ['showModal', 'close']) {

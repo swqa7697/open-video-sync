@@ -1,4 +1,8 @@
-import { expect, type Page } from '../../modules/web/playwright-fixtures';
+import {
+  expect,
+  type BrowserContext,
+  type Page,
+} from '../../modules/web/playwright-fixtures';
 
 export interface VideoFile {
   name: string;
@@ -25,6 +29,22 @@ export async function openAppPanel(page: Page, name: string): Promise<void> {
   await page.locator('.app-settings-trigger').click();
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
+// Local journeys can start with the actual helper installed. Only onboarding
+// tests need to wait for the missing-helper probe on each navigation.
+export async function installLocalHelper(
+  page: Page,
+  ...guests: BrowserContext[]
+): Promise<void> {
+  const script = await page.request.get('/userscripts/ovs-bilibili.user.js');
+  expect(script.ok()).toBe(true);
+  const content = `(() => {
+    const unsafeWindow = window;
+    const GM_xmlhttpRequest = () => { throw new Error('Unexpected platform request'); };
+    ${await script.text()}
+  })();`;
+  for (const context of [page.context(), ...guests])
+    await context.addInitScript({ content });
+}
 export async function dismissHelper(page: Page): Promise<void> {
   // A reload can commit before Vue mounts the helper check and its setup dialog.
   await expect(page.locator('.shell')).toBeVisible();
@@ -44,7 +64,7 @@ export async function dismissHelper(page: Page): Promise<void> {
     await later.click();
     await expect(
       page.getByRole('dialog', {
-        name: 'Set up Bilibili playback',
+        name: 'Set up online playback',
         exact: true,
       }),
     ).toHaveCount(0);

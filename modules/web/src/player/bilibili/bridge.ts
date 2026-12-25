@@ -46,7 +46,7 @@ const groups: FailureGroup[] = [
     status: 'unsupported',
   },
   {
-    codes: /^(unsupported-stream)$/,
+    codes: /^(unsupported-stream|encrypted-stream)$/,
     message: message('helper.errorStream'),
     status: 'unsupported',
   },

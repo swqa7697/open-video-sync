@@ -549,5 +549,165 @@
       "durationMs": 120000,
       "episodeId": "9000000000011"
     }
+  },
+  {
+    "name": "AGE TV exact source and episode",
+    "contract": "media",
+    "valid": true,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line_1-hd",
+      "episode": 2,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV rejects noncanonical series IDs",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "001",
+      "sourceKey": "line",
+      "episode": 2,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV source cannot be a playback URL",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "https://cdn.invalid/?token=test",
+      "episode": 2,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV requires a one-based episode",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 0,
+      "durationMs": 1456789
+    }
+  },
+  {
+    "name": "AGE TV excludes the current page host",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 2,
+      "durationMs": 1456789,
+      "host": "example.invalid"
+    }
+  },
+  {
+    "name": "AGE TV history preserves the exact selection and display labels",
+    "contract": "history",
+    "valid": true,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 2,
+      "title": "Synthetic series",
+      "episodeTitle": "第02集"
+    }
+  },
+  {
+    "name": "AGE TV history excludes provider playback data",
+    "contract": "history",
+    "valid": false,
+    "input": {
+      "kind": "age",
+      "seriesId": "20250001",
+      "sourceKey": "line",
+      "episode": 2,
+      "title": "Synthetic series",
+      "episodeTitle": "第02集",
+      "url": "https://cdn.invalid/?token=test"
+    }
+  },
+  {
+    "name": "direct video with a signed extensionless URL",
+    "contract": "media",
+    "valid": true,
+    "input": {
+      "kind": "direct",
+      "url": "https://bucket.example.invalid/a%2Fb?key=a+b&key=c%2Bd&signature=sample%3D#track",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes browser whitespace in the path",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://cdn.invalid/a\ufeffb",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes an out-of-range IPv4 host",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://256.0.0.1/video",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video requires HTTP or HTTPS",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "file:///video.webm",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes embedded login credentials",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://user:synthetic@example.invalid/video",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes custom headers",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "http://localhost:8000/video",
+      "durationMs": 12000,
+      "headers": {}
+    }
+  },
+  {
+    "name": "direct links stay out of personal history",
+    "contract": "history",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://example.invalid/video",
+      "title": "Example",
+      "episodeTitle": ""
+    }
   }
 ]

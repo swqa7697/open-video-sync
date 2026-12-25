@@ -4,11 +4,13 @@ import { nextTick, ref, watch } from 'vue';
 import Icon from '../../components/Icon.vue';
 import { t } from '../../i18n';
 import {
+  episodeKey,
   sameEpisode,
   type Episode,
   type Playlist,
-} from '../../player/bilibili/media';
+} from '../../player/online';
 import type { Snapshot } from '../../transport/api';
+import { isPlatformMedia } from '../../transport/contracts';
 import { settingsSummary } from '../status-text';
 import MembersPanel from './MembersPanel.vue';
 
@@ -53,8 +55,7 @@ function keydown(event: KeyboardEvent): void {
 }
 function current(episode: Episode): boolean {
   return (
-    props.room.media?.kind === 'bilibili' &&
-    sameEpisode(props.room.media, episode)
+    isPlatformMedia(props.room.media) && sameEpisode(props.room.media, episode)
   );
 }
 function showMembers(): void {
@@ -144,7 +145,7 @@ defineExpose({ showMembers });
       <ol class="episode-list">
         <li
           v-for="(episode, index) in playlist.episodes"
-          :key="`${episode.bvid}:${episode.part}`"
+          :key="episodeKey(episode)"
         >
           <button
             class="quiet episode-button"

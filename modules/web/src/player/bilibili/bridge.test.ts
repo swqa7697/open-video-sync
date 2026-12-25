@@ -53,10 +53,10 @@ test('a player accepts only its exact channel and disposal rejects pending repli
   await expect(pending).resolves.toEqual({ loggedIn: true });
   // Failure replies become a few actionable groups; access failures report access_denied.
   for (const [code, status, reload, text] of [
-    ['login-required', 'access_denied', false, 'Sign in to Bilibili'],
+    ['login-required', 'access_denied', false, 'Sign in to the video site'],
     ['access-expired', 'access_denied', false, 'refused access'],
     ['unsupported-codec', 'unsupported', false, 'cannot decode'],
-    ['http-503', 'error', false, 'Could not reach Bilibili'],
+    ['http-503', 'error', false, 'Could not reach the video site'],
     [
       'destination-denied',
       'error',
@@ -64,7 +64,7 @@ test('a player accepts only its exact channel and disposal rejects pending repli
       'media address this helper cannot use',
     ],
     ['redirect-denied', 'error', false, 'media address this helper cannot use'],
-    ['helper-incompatible', 'error', true, 'Update the OVS Bilibili helper'],
+    ['helper-incompatible', 'error', true, 'Update the OVS helper'],
     ['segment-limit', 'error', false, 'cannot use'],
   ] as const) {
     const failing = bridge.call('session'),

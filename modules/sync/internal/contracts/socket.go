@@ -189,16 +189,20 @@ func CommandDigest(f ClientFrame) string {
 	case "media.select":
 		m := f.Media
 		var d []any
-		if m.Kind == "local" {
+		switch m.Kind {
+		case "local":
 			d = []any{m.Kind, m.FingerprintVersion, m.Digest, m.SizeBytes, m.DurationMs, m.Label}
-		} else {
+		case "direct":
+			d = []any{m.Kind, m.URL, m.DurationMs}
+		case "age":
+			d = []any{m.Kind, m.SeriesID, m.SourceKey, m.Episode, m.DurationMs}
+		case "bilibili":
 			d = []any{m.Kind, m.BVID, m.CID, m.Part, m.DurationMs}
 			if m.EpisodeID != "" {
 				d = append(d, m.EpisodeID)
 			}
 		}
 		a = append(a, d, f.AutoPlay)
-
 	}
 	return CanonicalDigest(a)
 }

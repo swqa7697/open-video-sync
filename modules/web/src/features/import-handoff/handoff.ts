@@ -12,7 +12,7 @@ export interface ImportTarget {
 export interface ImportRequest {
   requestId: string;
   target: ImportTarget;
-  media: Extract<MediaDescriptor, { kind: 'bilibili' }>;
+  media: Exclude<MediaDescriptor, { kind: 'local' }>;
 }
 
 const statuses = [
@@ -112,7 +112,7 @@ function decode(value: unknown): Message {
     case 'submit': {
       shape(input, ['v', 'kind', 'requestId', 'target', 'media']);
       const media = decodeMedia(input.media);
-      if (media.kind !== 'bilibili') throw Error('invalid import');
+      if (media.kind === 'local') throw Error('invalid import');
       return {
         v: 1,
         kind: 'submit',

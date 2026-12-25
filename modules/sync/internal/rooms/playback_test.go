@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/swqa7697/open-video-sync/modules/sync/internal/contracts"
@@ -205,9 +206,54 @@ func TestTimelineDurableRollbackMemoryControlsAndReplacedConnection(t *testing.T
 	if restored.Playback.Phase != "paused" || restored.Playback.PositionMs != 0 || restored.Playback.Rate != 1 || restored.Epoch == snap.Epoch || restored.Revision != 1 || restored.Media == nil || *restored.Media != command.Media {
 		t.Fatal("selected media did not restart paused at zero", restored)
 	}
+	rejoined, err := fresh.Connect(ctx, host, restored.RoomID, &sink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	age := contracts.ClientFrame{
+		Type: "media.select", CommandID: key(t), Epoch: restored.Epoch,
+		MediaGeneration: restored.MediaGeneration, ExpectedRevision: restored.Revision,
+		Media: contracts.MediaDescriptor{Kind: "age", SeriesID: "12345", SourceKey: "line", Episode: 2, DurationMs: 60000},
+	}
+	if err := fresh.Handle(ctx, rejoined, age); err != nil {
+		t.Fatal(err)
+	}
+	changed := age
+	changed.Media.SourceKey = "alternate"
+	expectCode(t, fresh.Handle(ctx, rejoined, changed), "invalid_command")
+	changed = age
+	changed.Media.Episode++
+	expectCode(t, fresh.Handle(ctx, rejoined, changed), "invalid_command")
+	stored, err := store.LoadRooms(ctx)
+	if err != nil || len(stored) != 1 || stored[0].Media == nil || *stored[0].Media != age.Media {
+		t.Fatal("changed retry lost the exact AGE TV selection", err)
+	}
+	current, err := fresh.Snapshot(ctx, host, restored.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := contracts.ClientFrame{
+		Type: "media.select", CommandID: key(t), Epoch: current.Epoch,
+		MediaGeneration: current.MediaGeneration, ExpectedRevision: current.Revision,
+		Media: contracts.MediaDescriptor{Kind: "direct", URL: "https://cdn.invalid/object%2Fid?key=a%2Bb&sig=synthetic#track", DurationMs: 60000},
+	}
+	if err := fresh.Handle(ctx, rejoined, direct); err != nil {
+		t.Fatal(err)
+	}
+	changed = direct
+	changed.Media.URL = "https://cdn.invalid/object%2Fid?key=a%2Bb&sig=renewed#track"
+	expectCode(t, fresh.Handle(ctx, rejoined, changed), "invalid_command")
+	stored, err = store.LoadRooms(ctx)
+	if err != nil || len(stored) != 1 || stored[0].Media == nil || *stored[0].Media != direct.Media {
+		t.Fatal("changed retry lost the signed direct URL", err)
+	}
 }
 
 func TestWaitingSeekSettingsAndSessionRevocation(t *testing.T) {
+	synctest.Test(t, testWaitingSeekSettingsAndSessionRevocation)
+}
+
+func testWaitingSeekSettingsAndSessionRevocation(t *testing.T) {
 	ctx := context.Background()
 	store, err := storage.Open(ctx, t.TempDir())
 	if err != nil {
@@ -319,20 +365,11 @@ func TestWaitingSeekSettingsAndSessionRevocation(t *testing.T) {
 	if err := service.Handle(ctx, g, contracts.ClientFrame{Type: "member.readiness", Epoch: snap.Epoch, Report: report}); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		refresh()
-		if snap.Playback.Phase == "playing" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("stable ready members did not release wait")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	// Advance the virtual coordinator clock through the stable-ready interval.
+	synctest.Sleep(time.Second)
 	refresh()
 	if snap.Playback.Phase != "playing" {
-		t.Fatal("remaining cohort did not play")
+		t.Fatal("stable ready members did not release wait")
 	}
 	change := mutation(snap, "settings")
 	change.Settings = snap.Settings
@@ -438,6 +475,10 @@ func TestWaitingSeekSettingsAndSessionRevocation(t *testing.T) {
 }
 
 func TestDisconnectedCoordinatorPreservesRuntimeDuringDepartureGrace(t *testing.T) {
+	synctest.Test(t, testDisconnectedCoordinator)
+}
+
+func testDisconnectedCoordinator(t *testing.T) {
 	ctx := context.Background()
 	store, err := storage.Open(ctx, t.TempDir())
 	if err != nil {
@@ -445,15 +486,13 @@ func TestDisconnectedCoordinatorPreservesRuntimeDuringDepartureGrace(t *testing.
 	}
 	defer store.Close()
 	limits := rooms.DefaultLimits()
-	limits.CoordinatorIdle = 20 * time.Millisecond
+	limits.CoordinatorIdle = time.Second
 	repository := &rollbackRepository{Repository: store}
 	service, err := rooms.NewService(repository, time.Now, rand.Reader, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer service.Close()
-	var clock atomic.Int64
-	service.Monotonic = clock.Load
 	host := participant(t, store, time.Now)
 	settings := contracts.DefaultSettings()
 	settings.WaitForAll = false
@@ -479,10 +518,11 @@ func TestDisconnectedCoordinatorPreservesRuntimeDuringDepartureGrace(t *testing.
 			t.Fatal(err)
 		}
 	}
-	clock.Store(5000)
+	synctest.Sleep(5 * time.Second)
 	writes := repository.rejections.Load()
 	service.Disconnect(conn)
-	time.Sleep(80 * time.Millisecond)
+	// The idle timer expires repeatedly before the 30-second departure deadline.
+	synctest.Sleep(29 * time.Second)
 	if repository.rejections.Load() != writes {
 		t.Fatal("idle eviction accessed persistence")
 	}
@@ -499,26 +539,16 @@ func TestDisconnectedCoordinatorPreservesRuntimeDuringDepartureGrace(t *testing.
 			t.Fatal("ephemeral playback state survived eviction")
 		}
 	}
-	clock.Store(35001)
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		_, err := service.Snapshot(ctx, host, snap.RoomID)
-		if err == contracts.Failure("not_found") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("final disconnect did not close after grace", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-
+	synctest.Sleep(time.Second)
+	_, err = service.Snapshot(ctx, host, snap.RoomID)
+	expectCode(t, err, "not_found")
 }
 
 // Departure contracts have no existing owner: these cases distinguish explicit leave,
 // disconnected ownership, failed writes, and restart cleanup using real SQLite.
 func TestDepartureGraceHostFallbackAndAtomicClosure(t *testing.T) {
 	for _, mode := range []string{"explicit", "disconnect", "failed-write"} {
-		t.Run(mode, func(t *testing.T) {
+		scenario := func(t *testing.T) {
 			ctx := context.Background()
 			store, err := storage.Open(ctx, t.TempDir())
 			if err != nil {
@@ -531,8 +561,6 @@ func TestDepartureGraceHostFallbackAndAtomicClosure(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer service.Close()
-			var clock atomic.Int64
-			service.Monotonic = clock.Load
 			host, guest := participant(t, store, time.Now), participant(t, store, time.Now)
 			selected := contracts.MediaDescriptor{Kind: "bilibili", BVID: "BV1TESTaaaaa", CID: "1", Part: 1, DurationMs: 60000}
 			settings := contracts.DefaultSettings()
@@ -575,7 +603,7 @@ func TestDepartureGraceHostFallbackAndAtomicClosure(t *testing.T) {
 				}
 			} else {
 				service.Disconnect(hostConn)
-				clock.Store(29000)
+				synctest.Sleep(29 * time.Second)
 				// Replacing/reconnecting the host before grace must preserve host controls.
 				returned, err := service.Connect(ctx, host, id, &sink{})
 				if err != nil {
@@ -590,43 +618,34 @@ func TestDepartureGraceHostFallbackAndAtomicClosure(t *testing.T) {
 				if mode == "failed-write" {
 					repository.reject.Store(true)
 				}
-				clock.Store(59001)
+				synctest.Sleep(30 * time.Second)
 			}
-			deadline := time.Now().Add(2 * time.Second)
-			for {
-				snap, err = service.Snapshot(ctx, guest, id)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if mode == "failed-write" {
-					guestSink.mu.Lock()
-					notices := len(guestSink.frames["error"])
-					guestSink.mu.Unlock()
-					if notices > 0 {
-						break
-					}
-				} else if snap.Settings.EveryoneCanControl {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("departure transition did not settle")
-				}
-				time.Sleep(5 * time.Millisecond)
+			snap, err = service.Snapshot(ctx, guest, id)
+			if err != nil {
+				t.Fatal(err)
 			}
 			if snap.Playback.Phase != "playing" {
 				t.Fatal("host departure interrupted playback")
 			}
 			if mode == "failed-write" {
+				guestSink.mu.Lock()
+				notices := len(guestSink.frames["error"])
+				guestSink.mu.Unlock()
+				if notices == 0 {
+					t.Fatal("departure failure did not notify the remaining member")
+				}
 				if snap.Settings.EveryoneCanControl {
 					t.Fatal("failed write granted playback permission")
 				}
 				writes := repository.rejections.Load()
-				clock.Store(90000)
-				time.Sleep(300 * time.Millisecond)
+				synctest.Sleep(30 * time.Second)
 				if repository.rejections.Load() != writes {
 					t.Fatal("lifecycle write was retried automatically")
 				}
 				return
+			}
+			if !snap.Settings.EveryoneCanControl {
+				t.Fatal("host departure did not grant playback permission")
 			}
 			control := contracts.ClientFrame{Type: "playback.command", Action: "pause", CommandID: key(t), Epoch: snap.Epoch, ExpectedRevision: snap.Revision, MediaGeneration: snap.MediaGeneration}
 			if err := service.Handle(ctx, guestConn, control); err != nil {
@@ -658,11 +677,16 @@ func TestDepartureGraceHostFallbackAndAtomicClosure(t *testing.T) {
 			if err != nil || len(persisted) != 0 {
 				t.Fatal("closed room survived in storage", err)
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { synctest.Test(t, scenario) })
 	}
 }
 
 func TestRestoredEmptyRoomHasBoundedReconnectionWindow(t *testing.T) {
+	synctest.Test(t, testRestoredEmptyRoom)
+}
+
+func testRestoredEmptyRoom(t *testing.T) {
 	ctx := context.Background()
 	store, err := storage.Open(ctx, t.TempDir())
 	if err != nil {
@@ -684,23 +708,12 @@ func TestRestoredEmptyRoomHasBoundedReconnectionWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
-	var clock atomic.Int64
-	restored.Monotonic = clock.Load
-	clock.Store(59000)
+	synctest.Sleep(59 * time.Second)
 	snap, err := restored.Snapshot(ctx, host, created.Snapshot.RoomID)
 	if err != nil || snap.Epoch == created.Snapshot.Epoch || snap.Playback.PositionMs != 0 || snap.Playback.Phase != "paused" {
 		t.Fatal("restart lost reconnection window", err)
 	}
-	clock.Store(60001)
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		_, err = restored.Snapshot(ctx, host, snap.RoomID)
-		if err == contracts.Failure("not_found") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("unclaimed restored room did not close", err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	synctest.Sleep(time.Second)
+	_, err = restored.Snapshot(ctx, host, snap.RoomID)
+	expectCode(t, err, "not_found")
 }

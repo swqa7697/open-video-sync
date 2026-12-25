@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,11 +102,25 @@ func (s *Service) List(p identity.Session) (State, error) {
 	return s.withState(p, func(*State) error { return nil })
 }
 
-// VideoID gives EP precedence and otherwise identifies an exact BV part.
+var ageEpisodeLabel = regexp.MustCompile(`^第([0-9]+)集(?:完结)?$`)
+
+// VideoID identifies a Bilibili EP or BV part, or an AGE TV episode. AGE TV
+// sources can order specials differently, so merge across sources only when
+// the episode number in the title exactly matches the source index.
 func VideoID(v contracts.HistoryVideo) string {
-	key := "bilibili:bv:" + v.BVID + ":" + strconv.FormatInt(v.Part, 10)
-	if v.EpisodeID != "" {
+	var key string
+	switch {
+	case v.Kind == "age":
+		index := strconv.FormatInt(v.Episode, 10)
+		key = "age:" + v.SeriesID + ":" + index
+		number := ageEpisodeLabel.ReplaceAllString(v.EpisodeTitle, "$1")
+		if strings.TrimLeft(number, "0") != index {
+			key += ":" + v.SourceKey
+		}
+	case v.EpisodeID != "":
 		key = "bilibili:ep:" + v.EpisodeID
+	default:
+		key = "bilibili:bv:" + v.BVID + ":" + strconv.FormatInt(v.Part, 10)
 	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:16])

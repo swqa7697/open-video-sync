@@ -1,5 +1,3 @@
-import { resolve } from 'node:path';
-
 import release from '../../modules/helper/dist/release.json';
 import {
   appContext,
@@ -11,6 +9,7 @@ import {
   clickPlayerControl,
   closeRoom,
   expectFittedPlayer,
+  installLocalHelper,
   invitationLink,
   observePageKeyboard,
   openAppPanel,
@@ -387,9 +386,10 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
       await expect(page.locator('video')).toHaveJSProperty('paused', true);
     }
     expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThan(1);
+    await expect(page.locator('.source-label')).toHaveText('ONLINE VIDEO');
     await openPlayerMenu(page);
     const original = playerMenu.getByRole('menuitem', {
-      name: 'Open on Bilibili',
+      name: 'Open original page',
       exact: true,
     });
     await expect(original).toHaveAttribute(
@@ -673,10 +673,6 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
   const checkControls = async (mode: string, width: number, target = page) => {
     await target.locator('.video-stage').hover({ position: { x: 100, y: 20 } });
     await target.locator('.quality-trigger').hover();
-    await target.screenshot({
-      path: testInfo.outputPath(`control-bar-${mode}-${width}.png`),
-      animations: 'disabled',
-    });
     const geometry = await target
       .locator('.video-stage')
       .evaluate((surface) => {
@@ -887,12 +883,6 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
         dialog.getAnimations().map((animation) => animation.finished),
       );
     });
-    await page.screenshot({
-      path: testInfo.outputPath(
-        `media-permission-settings-${viewport.width}.png`,
-      ),
-      animations: 'disabled',
-    });
   }
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -913,10 +903,6 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
     await expect(other.locator('.episode-button').first()).toBeDisabled();
     await expect(other.locator('.episode-trigger')).toHaveCount(0);
     await expect(other.locator('.change-media')).toHaveCount(0);
-    await other.screenshot({
-      path: testInfo.outputPath('media-permission-denied-desktop.png'),
-      animations: 'disabled',
-    });
     await settings(page, false, false, true);
     await expect(other.locator('.episode-trigger')).toHaveCount(1);
     await expect(other.locator('.episode-button').first()).toBeEnabled();
@@ -925,10 +911,6 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
       other.getByRole('button', { name: 'Play together', exact: true }),
     ).toBeDisabled();
     await clickPlayerControl(other, 'Episodes');
-    await other.screenshot({
-      path: testInfo.outputPath('media-permission-granted-desktop.png'),
-      animations: 'disabled',
-    });
     await other.getByRole('menuitemradio', { name: /Opening/ }).click();
     await expect
       .poll(
@@ -979,10 +961,6 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
     await other.getByRole('button', { name: /Members and episodes/ }).click();
     await other.getByRole('tab', { name: /Episodes/ }).click();
     await expect(other.locator('.episode-button').first()).toBeDisabled();
-    await other.screenshot({
-      path: testInfo.outputPath('media-permission-denied-mobile.png'),
-      animations: 'disabled',
-    });
     await other
       .getByRole('button', { name: 'Close dialog', exact: true })
       .click();
@@ -1029,14 +1007,6 @@ test('playing Bilibili seeks recover decoded video through the real adapter and 
         (dialog) => dialog.scrollWidth - dialog.clientWidth,
       ),
     ).toBe(0);
-    await page.screenshot({
-      path: resolve(
-        testInfo.config.rootDir,
-        '../../.misc/browser/reviews/watch-history',
-        `${testInfo.project.name}-${viewport.width}.png`,
-      ),
-      animations: 'disabled',
-    });
   }
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1537,6 +1507,7 @@ test('previewing another Bilibili link preserves the active helper and room unti
 test('Bilibili helper failures preserve local playback and dispose closed rooms', async ({
   page,
   browser,
+  browserName,
   baseURL,
 }) => {
   const parts = release.version.split('.').map(Number);
@@ -1641,7 +1612,9 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
   await page
     .getByRole('button', { name: 'Preview video', exact: true })
     .click();
-  await expect(page.getByRole('alert')).toContainText('Sign in to Bilibili');
+  await expect(page.getByRole('alert')).toContainText(
+    'Sign in to the video site',
+  );
   // Synthetic stable metadata isolates automatic entry from live provider availability.
   const session = await (await page.request.get('/api/v1/me')).json();
   const created = await page.request.post('/api/v1/rooms', {
@@ -1675,7 +1648,9 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
     'data-state',
     'access_denied',
   );
-  await expect(page.getByRole('alert')).toContainText('Sign in to Bilibili');
+  await expect(page.getByRole('alert')).toContainText(
+    'Sign in to the video site',
+  );
   await expect(page.locator('.roster')).toContainText(
     'Platform access unavailable',
   );
@@ -1769,23 +1744,36 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
   expect(await panelKeys.evaluate((state) => state.events)).toEqual([]);
   await panelKeys.evaluate((state) => state.stop());
   await panelKeys.dispose();
-  // Wait for fullscreen layout before opening menus that close on resize.
-  await Promise.all([
-    page.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          document.addEventListener(
-            'fullscreenchange',
-            () => requestAnimationFrame(() => resolve()),
-            { once: true },
-          ),
-        ),
-    ),
-    clickPlayerControl(page, 'Fullscreen locally'),
-  ]);
-  await expect
-    .poll(() => page.evaluate(() => !!document.fullscreenElement))
-    .toBe(true);
+  // Wait for the exit event before re-entering. Chromium can clear
+  // fullscreenElement before it delivers fullscreenchange.
+  const changeFullscreen = async (action: 'enter' | 'exit') => {
+    const ready = await page.evaluateHandle(
+      (resizes) => {
+        const changed = new Promise<void>((resolve) =>
+          document.addEventListener('fullscreenchange', () => resolve(), {
+            once: true,
+          }),
+        );
+        // Firefox also resizes the viewport on entry, dismissing open menus.
+        const resized =
+          resizes &&
+          new Promise<void>((resolve) =>
+            window.addEventListener('resize', () => resolve(), { once: true }),
+          );
+        return { done: Promise.all([changed, resized]) };
+      },
+      action === 'enter' && browserName === 'firefox',
+    );
+    if (action === 'enter')
+      await clickPlayerControl(page, 'Fullscreen locally');
+    else await page.keyboard.press('Escape');
+    await ready.evaluate(({ done }) => done);
+    await ready.dispose();
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(
+      action === 'enter',
+    );
+  };
+  await changeFullscreen('enter');
   await danmakuSettings.press('ArrowDown');
   await expect(preferences).toBeVisible();
   await page.keyboard.press('Escape');
@@ -1804,14 +1792,8 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
   await page.keyboard.press('Escape');
   await expect(fullscreenStatistics).toHaveCount(0);
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect
-    .poll(() => page.evaluate(() => !!document.fullscreenElement))
-    .toBe(false);
-  await clickPlayerControl(page, 'Fullscreen locally');
-  await expect
-    .poll(() => page.evaluate(() => !!document.fullscreenElement))
-    .toBe(true);
+  await changeFullscreen('exit');
+  await changeFullscreen('enter');
   await openPlayerMenu(page, 'keyboard');
   await page
     .getByRole('menuitem', { name: 'Video statistics', exact: true })
@@ -1910,22 +1892,12 @@ test('Bilibili helper failures preserve local playback and dispose closed rooms'
     const roomURL = `${baseURL}/rooms/${room.snapshot.roomId}`;
     await expect(other).toHaveURL(roomURL);
     const setup = other.getByRole('dialog', {
-      name: 'Set up Bilibili playback',
+      name: 'Set up online playback',
       exact: true,
     });
     await expect(setup).toContainText('not detected');
     const beforeInstall = await (await other.request.get('/api/v1/me')).json();
-    const script = await other.request.get('/userscripts/ovs-bilibili.user.js');
-    expect(script.ok()).toBe(true);
-    // Start the actual distributed helper on the next document, as installation does.
-    // This local-media journey needs no privileged platform requests.
-    await other.addInitScript({
-      content: `(() => {
-        const unsafeWindow = window;
-        const GM_xmlhttpRequest = () => { throw new Error('Unexpected platform request'); };
-        ${await script.text()}
-      })();`,
-    });
+    await installLocalHelper(other);
     const reloaded = other.waitForEvent('load');
     await setup
       .getByRole('button', { name: 'Reload page', exact: true })
