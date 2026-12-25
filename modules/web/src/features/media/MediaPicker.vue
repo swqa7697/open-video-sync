@@ -30,7 +30,12 @@ import {
   selectionInput,
   type OnlineSelection,
 } from '../../player/online';
-import { decodeMedia, type MediaDescriptor } from '../../transport/contracts';
+import {
+  decodeMedia,
+  isPlatformMedia,
+  maxDirectURLBytes,
+  type MediaDescriptor,
+} from '../../transport/contracts';
 import type { HistoryVideo } from '../../transport/history';
 import HistoryPanel from '../history/HistoryPanel.vue';
 
@@ -50,11 +55,25 @@ const url = ref(''),
   part = ref(1),
   parts = ref(1),
   summary = ref(''),
-  localSummary = ref<Message | ''>(''),
+  nativeSummary = ref<Message | ''>(''),
   error = ref<Message | ''>(''),
   working = ref(false);
+const direct = computed(() => {
+  if (source.value !== 'online' || !url.value.trim()) return false;
+  try {
+    return 'url' in parseOnline(url.value, part.value);
+  } catch {
+    return false;
+  }
+});
 const fileName = ref('');
 const catalog = shallowRef<AgeCatalog>();
+// Keep the sharing notice visible below the field while the preview changes.
+const previewInLabel = computed(
+  () =>
+    !!catalog.value ||
+    (direct.value && !!(working.value || error.value || nativeSummary.value)),
+);
 const ageKey = ref('');
 const episode = ref(0);
 const ageSource = computed(() =>
@@ -76,7 +95,7 @@ function invalidate(): void {
   bridge = undefined;
   prepared = undefined;
   summary.value = '';
-  localSummary.value = '';
+  nativeSummary.value = '';
   error.value = '';
   working.value = false;
 }
@@ -169,31 +188,38 @@ async function prepare(stage: 'submit' | 'review' = 'submit') {
   let age = false;
   try {
     let media: MediaDescriptor;
-    if (source.value === 'local') {
-      if (!file || !file.size)
-        throw new LocalizedError(message('media.selectFirst'));
+    const selected =
+      source.value === 'online'
+        ? (ageSelection ?? parseOnline(url.value, part.value))
+        : undefined;
+    if (!selected || 'url' in selected) {
       const video = document.createElement('video');
       video.preload = 'auto';
       video.muted = true;
       local = new LocalAdapter(video);
-      const [digest] = await Promise.all([
-        localFingerprint(file, props.roomId, signal),
-        local.load(file, signal),
-      ]);
-      media = decodeMedia({
-        kind: 'local',
-        fingerprintVersion: 1,
-        digest,
-        sizeBytes: file.size,
-        durationMs: local.getState().durationMs,
-      });
-      summary.value = '';
-      localSummary.value = message('media.summary', {
-        name: fileName.value,
+      if (selected) {
+        media = await local.loadDirect(selected, signal);
+      } else {
+        if (!file || !file.size)
+          throw new LocalizedError(message('media.selectFirst'));
+        const [digest] = await Promise.all([
+          localFingerprint(file, props.roomId, signal),
+          local.load(file, signal),
+        ]);
+        media = decodeMedia({
+          kind: 'local',
+          fingerprintVersion: 1,
+          digest,
+          sizeBytes: file.size,
+          durationMs: local.getState().durationMs,
+        });
+      }
+      if (signal.aborted) return;
+      nativeSummary.value = message('media.summary', {
+        name: selected ? new URL(selected.url).hostname : fileName.value,
         seconds: Math.round(media.durationMs / 1000),
       });
     } else {
-      const selected = ageSelection ?? parseOnline(url.value, part.value);
       age = 'seriesId' in selected;
       inspection = new HelperBridge();
       bridge = inspection;
@@ -252,7 +278,7 @@ async function selectOnline(selection?: OnlineSelection): Promise<void> {
     resetInput();
     url.value = selectionInput(selection);
     if ('seriesId' in selection) ageSelection = selection;
-    else {
+    else if ('part' in selection) {
       part.value = selection.part;
       parts.value = 0;
     }
@@ -324,11 +350,7 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
         {{ t('history.back') }}
       </button>
       <HistoryPanel
-        :current="
-          currentMedia && currentMedia.kind !== 'local'
-            ? currentMedia
-            : undefined
-        "
+        :current="isPlatformMedia(currentMedia) ? currentMedia : undefined"
         @select="selectHistorical"
         @current="emit('current')"
       />
@@ -336,18 +358,28 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
     <template v-else>
       <template v-if="source === 'online'">
         <div class="online-label">
-          <label for="bilibili-url" :class="{ 'visually-hidden': !!catalog }">{{
-            t('media.url')
-          }}</label>
+          <label
+            for="bilibili-url"
+            :class="{ 'visually-hidden': previewInLabel }"
+            >{{ t('media.url') }}</label
+          >
           <FormFeedback
-            v-if="catalog"
+            v-if="previewInLabel"
             class="media-preview"
             reserve
             :text="
               translate(error) ||
-              (working ? t('common.preparingVideo') : catalog.title)
+              (working
+                ? t('common.preparingVideo')
+                : (catalog?.title ?? translate(nativeSummary)))
             "
-            :tone="error ? 'error' : working || !summary ? 'hint' : 'success'"
+            :tone="
+              error
+                ? 'error'
+                : working || !(summary || nativeSummary)
+                  ? 'hint'
+                  : 'success'
+            "
           />
           <button
             v-else
@@ -377,6 +409,10 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
               <strong>{{ t('media.age') }}</strong>
               <span>{{ t('media.seriesLinks') }}</span>
             </li>
+            <li>
+              <strong>{{ t('media.direct') }}</strong>
+              <span>{{ t('media.directLinks') }}</span>
+            </li>
           </ul>
         </Modal>
         <div class="input-action media-input">
@@ -384,7 +420,8 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
             id="bilibili-url"
             v-model="url"
             :readonly="disabled || working"
-            maxlength="2048"
+            :maxlength="maxDirectURLBytes + 1"
+            :aria-describedby="direct ? 'direct-sharing' : undefined"
             autocomplete="off"
             :placeholder="t('media.urlPlaceholder')"
             autocapitalize="off"
@@ -419,10 +456,10 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
             translate(error) ||
             (working
               ? t('common.preparingVideo')
-              : translate(localSummary) || fileName || t('media.bringVideo'))
+              : translate(nativeSummary) || fileName || t('media.bringVideo'))
           "
-          :tone="error ? 'error' : localSummary ? 'success' : 'hint'"
-          :announce="!!error || working || !!localSummary"
+          :tone="error ? 'error' : nativeSummary ? 'success' : 'hint'"
+          :announce="!!error || working || !!nativeSummary"
         />
         <span class="hint file-privacy">{{ t('media.fileHint') }}</span>
         <label class="file-button" for="create-local-video"
@@ -511,7 +548,7 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
           }}</span>
         </div>
         <FormFeedback
-          v-if="!catalog"
+          v-if="!catalog && !direct"
           reserve
           class="media-preview"
           :text="
@@ -522,6 +559,14 @@ defineExpose({ prepare, selectOnline, selectLocal, historyOpen });
           "
           :tone="error ? 'error' : working || !summary ? 'hint' : 'success'"
         />
+        <p
+          v-if="direct"
+          id="direct-sharing"
+          class="hint direct-share"
+          role="status"
+        >
+          {{ t('media.directShare') }}
+        </p>
       </div>
     </template>
   </div>

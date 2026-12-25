@@ -14,7 +14,7 @@ The script includes the launcher, bridge parser, codec allowlist, release versio
 The package exports `@ovs/helper/bridge-json`, `@ovs/helper/media-codecs`, `@ovs/helper/age-sites`, and `@ovs/helper/release` for the frontend.
 Generated metadata is not a second version source. The bridge protocol version remains separate from the release version.
 
-Install the current helper from the OVS instance and reload the page. Keep the existing `OVS Bilibili {{ORIGIN}}` script name and namespace so one installation supports all online video sources.
+Install the current helper from the OVS instance and reload the page. Keep the existing `OVS Bilibili {{ORIGIN}}` script name and namespace so one installation supports all online video sources that use the helper. Direct links use the browser’s video element independently of the helper.
 
 ## AGE TV
 

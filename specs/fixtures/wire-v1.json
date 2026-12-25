@@ -637,5 +637,77 @@
       "episodeTitle": "第02集",
       "url": "https://cdn.invalid/?token=test"
     }
+  },
+  {
+    "name": "direct video with a signed extensionless URL",
+    "contract": "media",
+    "valid": true,
+    "input": {
+      "kind": "direct",
+      "url": "https://bucket.example.invalid/a%2Fb?key=a+b&key=c%2Bd&signature=sample%3D#track",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes browser whitespace in the path",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://cdn.invalid/a\ufeffb",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes an out-of-range IPv4 host",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://256.0.0.1/video",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video requires HTTP or HTTPS",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "file:///video.webm",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes embedded login credentials",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://user:synthetic@example.invalid/video",
+      "durationMs": 12000
+    }
+  },
+  {
+    "name": "direct video excludes custom headers",
+    "contract": "media",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "http://localhost:8000/video",
+      "durationMs": 12000,
+      "headers": {}
+    }
+  },
+  {
+    "name": "direct links stay out of personal history",
+    "contract": "history",
+    "valid": false,
+    "input": {
+      "kind": "direct",
+      "url": "https://example.invalid/video",
+      "title": "Example",
+      "episodeTitle": ""
+    }
   }
 ]

@@ -228,6 +228,25 @@ func TestTimelineDurableRollbackMemoryControlsAndReplacedConnection(t *testing.T
 	if err != nil || len(stored) != 1 || stored[0].Media == nil || *stored[0].Media != age.Media {
 		t.Fatal("changed retry lost the exact AGE TV selection", err)
 	}
+	current, err := fresh.Snapshot(ctx, host, restored.RoomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := contracts.ClientFrame{
+		Type: "media.select", CommandID: key(t), Epoch: current.Epoch,
+		MediaGeneration: current.MediaGeneration, ExpectedRevision: current.Revision,
+		Media: contracts.MediaDescriptor{Kind: "direct", URL: "https://cdn.invalid/object%2Fid?key=a%2Bb&sig=synthetic#track", DurationMs: 60000},
+	}
+	if err := fresh.Handle(ctx, rejoined, direct); err != nil {
+		t.Fatal(err)
+	}
+	changed = direct
+	changed.Media.URL = "https://cdn.invalid/object%2Fid?key=a%2Bb&sig=renewed#track"
+	expectCode(t, fresh.Handle(ctx, rejoined, changed), "invalid_command")
+	stored, err = store.LoadRooms(ctx)
+	if err != nil || len(stored) != 1 || stored[0].Media == nil || *stored[0].Media != direct.Media {
+		t.Fatal("changed retry lost the signed direct URL", err)
+	}
 }
 
 func TestWaitingSeekSettingsAndSessionRevocation(t *testing.T) {

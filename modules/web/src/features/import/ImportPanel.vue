@@ -75,11 +75,13 @@ const mediaText = (media: MediaDescriptor | null | undefined): string =>
     ? t('import.noMedia')
     : media.kind === 'local'
       ? t('common.localFile')
-      : media.kind === 'age'
-        ? `${t('age.episodeNumber', { episode: media.episode })} · ${t('media.sourceName')} ${media.sourceKey}`
-        : media.episodeId
-          ? `EP${media.episodeId}`
-          : `${media.bvid} · ${t('import.part', { part: media.part })}`;
+      : media.kind === 'direct'
+        ? new URL(media.url).hostname
+        : media.kind === 'age'
+          ? `${t('age.episodeNumber', { episode: media.episode })} · ${t('media.sourceName')} ${media.sourceKey}`
+          : media.episodeId
+            ? `EP${media.episodeId}`
+            : `${media.bvid} · ${t('import.part', { part: media.part })}`;
 const selectionText = computed(() => {
   const media = prepared.value;
   if (!media) return '';

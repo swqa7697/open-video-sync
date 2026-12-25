@@ -77,12 +77,21 @@ test('quick actions search locally, prefill videos, and preserve keyboard focus'
   await expect(palette.getByRole('status')).toContainText('Join a room');
   await input.press('Enter');
   await expect(palette).toBeVisible();
-  await input.fill('$ https://example.com/private-video');
+  await input.fill('$ file:///private-video');
   await expect(palette.getByRole('option')).toHaveCount(0);
   await expect(palette.getByRole('status')).toBeVisible();
   await input.press('Escape');
   await expect(name).toBeFocused();
 
+  const direct = 'https://media.example.invalid/private-video?sig=abc%2Bdef%3D';
+  const requests: string[] = [];
+  await page.route('https://media.example.invalid/**', (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await runQuickAction(page, `$ ${direct}`);
+  await expect(page.locator('#bilibili-url')).toBeFocused();
+  await expect(page.locator('#bilibili-url')).toHaveValue(direct);
   await runQuickAction(
     page,
     '$ https://www.bilibili.com/video/BV1TESTaaaaa/?p=2&tracking=synthetic',
@@ -97,6 +106,7 @@ test('quick actions search locally, prefill videos, and preserve keyboard focus'
   const list = page.getByRole('dialog', { name: 'Supported sources' });
   await expect(list).toContainText('Bilibili');
   await expect(list).toContainText('AGE TV');
+  await expect(list).toContainText('Direct video links');
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
   await expect(sources).toBeFocused();
@@ -195,5 +205,6 @@ test('quick actions search locally, prefill videos, and preserve keyboard focus'
     page.getByRole('dialog', { name: '语言', exact: true }).getByRole('status'),
   ).toBeVisible();
   expect(mutations).toEqual([]);
+  expect(requests).toEqual([]);
   expect(failures).toEqual([]);
 });

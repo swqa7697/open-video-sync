@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"unicode"
 	"unicode/utf8"
+
+	whatwgurl "github.com/nationallibraryofnorway/whatwg-url/url"
 )
 
 const (
@@ -22,6 +24,7 @@ var (
 	cidPattern       = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 	decimalIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,14}$`)
 	ageSourcePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	directAuthority  = regexp.MustCompile(`(?i)^https?://[^/?#@]+([/?#]|$)`)
 )
 
 // ProfilePatch replaces the optional name; an empty string clears it.
@@ -36,8 +39,8 @@ type RoomSettings struct {
 	WaitForAll             bool `json:"waitForAll"`
 }
 
-// MediaDescriptor contains only allowlisted matching metadata. Kind determines
-// which fields are present; DecodeMedia rejects fields from other variants.
+// MediaDescriptor describes a room selection. Only a direct selection includes
+// the full user-shared URL, which may be signed. Never log this descriptor.
 // A label is optional and user-entered, never derived from a local filename.
 type MediaDescriptor struct {
 	Kind               string `json:"kind"`
@@ -53,6 +56,7 @@ type MediaDescriptor struct {
 	SeriesID           string `json:"seriesId,omitempty"`
 	SourceKey          string `json:"sourceKey,omitempty"`
 	Episode            int64  `json:"episode,omitempty"`
+	URL                string `json:"url,omitempty"`
 }
 
 // DecodeProfilePatch validates an exact profile mutation body.
@@ -117,6 +121,12 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 			return MediaDescriptor{}, ErrInvalidInput
 		}
 		media.FingerprintVersion, media.SizeBytes, media.Digest = version, size, digest
+	case "direct":
+		raw, _ := object["url"].(string)
+		if !shape(object, "kind", "url", "durationMs") || !validDirectURL(raw) {
+			return MediaDescriptor{}, ErrInvalidInput
+		}
+		media.URL = raw
 	case "bilibili":
 		fields := []string{"kind", "bvid", "cid", "part", "durationMs"}
 		if episode, exists := object["episodeId"]; exists {
@@ -144,6 +154,24 @@ func DecodeMedia(data []byte) (MediaDescriptor, error) {
 		return MediaDescriptor{}, ErrInvalidInput
 	}
 	return media, nil
+}
+
+// Validate syntax only. Each browser fetches the original URL, including the
+// exact query string and escaping supplied by the signer.
+func validDirectURL(raw string) bool {
+	// Require an explicit authority without userinfo before browser parsing
+	// can normalize extra slashes or an empty username away.
+	if len(raw) > 8192 || !directAuthority.MatchString(raw) {
+		return false
+	}
+	for _, r := range raw {
+		if r == '\\' || r == '\ufeff' || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+	// A URL rejected by the browser would make the entire room snapshot unreadable.
+	_, err := whatwgurl.Parse(raw)
+	return err == nil
 }
 
 // The episode is a one-based index within a specific AGE TV source.

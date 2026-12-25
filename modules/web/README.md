@@ -10,6 +10,7 @@ English is the fallback. Blocked storage still allows language changes until rel
 The package declares a local link to `../helper` and consumes the helper's public bridge parser, video codec allowlist, AGE TV link parser, and generated release metadata through `@ovs/helper` exports.
 
 The Online picker and Quick actions use `src/player/online.ts` to recognize links and identifiers from supported online video sources. Use generic labels for online videos. Render source details only when the user opens the dialog in the picker.
+For direct HTTP and HTTPS video links, the native video element loads the full user-supplied URL. Keep the URL in the room selection and out of personal history and browser storage. Preserve signed parameters and show the hostname in previews and player titles.
 The helper owns all platform requests. [`BilibiliAdapter`](src/player/bilibili/adapter.ts) handles Bilibili DASH playback and offers quality and danmaku controls. [`AgeAdapter`](src/player/age/adapter.ts) handles HLS playback for AGE TV.
 
 Run these commands from the repository root:

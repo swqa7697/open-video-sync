@@ -108,6 +108,29 @@ func TestStrictJSONBoundary(t *testing.T) {
 	}
 }
 
+func TestDirectMediaURLBoundary(t *testing.T) {
+	decode := func(raw string) (MediaDescriptor, error) {
+		encoded, err := json.Marshal(MediaDescriptor{Kind: "direct", URL: raw, DurationMs: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return DecodeMedia(encoded)
+	}
+	prefix := "http://[::1]:8000/视频?signature="
+	signed := prefix + strings.Repeat("x", 8192-len(prefix))
+	if got, err := decode(signed); err != nil || got.URL != signed {
+		t.Fatal("exact-limit URL did not round trip", err)
+	}
+	for _, raw := range []string{
+		signed + "x", "https:///video", "https://:443/video", "https://cdn.invalid:65536/video",
+		"https://cdn.invalid/a b", "https://cdn.invalid/?q=\u0085", "https://cdn.invalid/\\video",
+	} {
+		if _, err := decode(raw); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("invalid direct URL did not return a safe error: %v", err)
+		}
+	}
+}
+
 // Shared fingerprint fixtures protect the length prefixes and overlap ordering.
 // This reference hashes synthetic bytes only; production servers never receive file samples.
 func TestLocalFingerprintVectors(t *testing.T) {
